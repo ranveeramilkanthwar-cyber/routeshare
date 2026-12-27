@@ -1,30 +1,81 @@
-/**
- * Client-side Route Anomaly & Natural-Language Ride Parser
- * Mirrors our GPU-trained RouteAnomalyNet telemetry thresholds & Gemini NL parser.
- */
+import modelData from "../ml/weights.json";
 
+function linear(x, weight, bias) {
+  return weight.map((row, i) => {
+    let sum = bias[i];
+    for (let j = 0; j < x.length; j++) sum += row[j] * x[j];
+    return sum;
+  });
+}
+
+function relu(arr) {
+  return arr.map((v) => (v > 0 ? v : 0));
+}
+
+function layerNorm(arr, gamma, beta, eps = 1e-5) {
+  const mean = arr.reduce((a, b) => a + b, 0) / arr.length;
+  const variance = arr.reduce((a, b) => a + (b - mean) ** 2, 0) / arr.length;
+  const invStd = 1 / Math.sqrt(variance + eps);
+  return arr.map((v, i) => (v - mean) * invStd * gamma[i] + beta[i]);
+}
+
+function standardize(x, mean, scale) {
+  return x.map((v, i) => (v - mean[i]) / (scale[i] || 1));
+}
+
+/**
+ * Runs exact forward-pass inference using RTX 5050 GPU-trained RouteAnomalyNet
+ * Classes: 0 = Normal, 1 = Route Deviation, 2 = Prolonged Night Stop
+ */
 export function evaluateTelemetryAnomaly({
   deviationMeters,
   speedKmh,
   stopDurationSec,
   hourOfDay = new Date().getHours(),
+  progressRatio = 0.5,
+  headingDiffDeg = 5,
 }) {
-  const isNight = hourOfDay >= 21 || hourOfDay <= 5;
-  if (deviationMeters > 300) {
+  const isNight = hourOfDay >= 21 || hourOfDay <= 5 ? 1 : 0;
+  const raw = [
+    deviationMeters,
+    speedKmh,
+    stopDurationSec,
+    hourOfDay,
+    progressRatio,
+    headingDiffDeg,
+    isNight,
+  ];
+  const { mean, scale, weights } = modelData.anomaly;
+  let h = standardize(raw, mean, scale);
+  h = linear(h, weights["net.0.weight"], weights["net.0.bias"]);
+  h = layerNorm(h, weights["net.1.weight"], weights["net.1.bias"]);
+  h = relu(h);
+  h = linear(h, weights["net.3.weight"], weights["net.3.bias"]);
+  h = relu(h);
+  h = linear(h, weights["net.5.weight"], weights["net.5.bias"]);
+  h = relu(h);
+  const logits = linear(h, weights["net.7.weight"], weights["net.7.bias"]);
+
+  let predClass = 0;
+  for (let i = 1; i < logits.length; i++) {
+    if (logits[i] > logits[predClass]) predClass = i;
+  }
+
+  if (predClass === 1) {
     return {
       status: "ROUTE_DEVIATION",
       severity: "high",
-      label: `Route Deviation (+${Math.round(deviationMeters)}m)`,
+      label: `Route Deviation (+${Math.round(deviationMeters)}m) • GPU Net`,
       action: isNight
         ? "Night-Safety Alert: Silent check-in & Guardian notified"
         : "Route deviation detected — verify with driver",
     };
   }
-  if (isNight && stopDurationSec >= 180 && speedKmh < 5) {
+  if (predClass === 2) {
     return {
       status: "PROLONGED_NIGHT_STOP",
       severity: "critical",
-      label: `Prolonged Night Stop (${Math.round(stopDurationSec / 60)}m)`,
+      label: `Prolonged Night Stop (${Math.round(stopDurationSec / 60)}m) • GPU Net`,
       action: "Automated safety check-in triggered; SOS ready",
     };
   }
@@ -32,8 +83,30 @@ export function evaluateTelemetryAnomaly({
     status: "NORMAL",
     severity: "safe",
     label: isNight ? "On Route • Night Guardian Active" : "On Route • Normal",
-    action: "Live GPS telemetry nominal",
+    action: `GPU-trained RouteAnomalyNet (${modelData.gpu})`,
   };
+}
+
+/**
+ * Runs exact forward-pass inference using RTX 5050 GPU-trained FuelCapRegressor
+ */
+export function predictFuelCapGpu({
+  distanceKm,
+  vehicleType,
+  hourOfDay = new Date().getHours(),
+  trafficFactor = 1.2,
+  seatsShared = 1,
+}) {
+  const isIntercity = distanceKm > 35 ? 1 : 0;
+  const vehNum = vehicleType === "bike" ? 0 : 1;
+  const raw = [distanceKm, vehNum, hourOfDay, trafficFactor, seatsShared, isIntercity];
+  const { mean, scale, weights } = modelData.fuel_cap;
+  let h = standardize(raw, mean, scale);
+  h = relu(linear(h, weights["net.0.weight"], weights["net.0.bias"]));
+  h = relu(linear(h, weights["net.2.weight"], weights["net.2.bias"]));
+  h = relu(linear(h, weights["net.4.weight"], weights["net.4.bias"]));
+  const out = linear(h, weights["net.6.weight"], weights["net.6.bias"])[0];
+  return Math.max(10, Math.round(out));
 }
 
 export function parseNaturalLanguageRideLocal(query) {
@@ -43,11 +116,12 @@ export function parseNaturalLanguageRideLocal(query) {
       lower.includes("leaving") || lower.includes("spare") || lower.includes("offer")
         ? "offer"
         : "search",
-    vehicleType: lower.includes("bike") || lower.includes("two-wheeler")
-      ? "bike"
-      : lower.includes("car")
-      ? "car"
-      : "all",
+    vehicleType:
+      lower.includes("bike") || lower.includes("two-wheeler")
+        ? "bike"
+        : lower.includes("car")
+        ? "car"
+        : "all",
     womenOnly: lower.includes("women") || lower.includes("female"),
     freeOnly: lower.includes("free"),
     seats: /(\d+)\s*(spare|seat)/.exec(lower)?.[1]
