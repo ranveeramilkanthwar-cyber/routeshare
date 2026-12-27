@@ -1,0 +1,6 @@
+@import "tailwindcss";
+
+.leaflet-container {
+  background: #0f172a;
+  font-family: inherit;
+}
