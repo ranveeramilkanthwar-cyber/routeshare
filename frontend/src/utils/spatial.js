@@ -101,8 +101,11 @@ export async function fetchOsrmRoute(start, end) {
 
 export function calculateMaxFuelCapInr({ distanceKm, vehicleType, seats = 1 }) {
   const isBike = vehicleType === "bike";
-  const commercialFare = (isBike ? 20 : 45) + distanceKm * (isBike ? 11.5 : 21.0);
-  const fairSplit = (distanceKm * (isBike ? 2.6 : 7.2)) / (seats + 1);
+  // Official Maharashtra STA/RTA Rapido/Ola/Uber benchmark
+  const commercialFare = isBike
+    ? 15 + Math.max(0, distanceKm - 1.5) * 10.27
+    : 33 + Math.max(0, distanceKm - 1.5) * 21.9;
+  const fairSplit = (distanceKm * (isBike ? 2.65 : 7.35)) / (seats + 1);
   return {
     commercialFareInr: Math.round(commercialFare),
     maxAllowedShareInr: Math.round(Math.min(commercialFare * 0.48, Math.max(10, fairSplit * 1.15))),
