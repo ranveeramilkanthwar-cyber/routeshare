@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { X, Car, Bike, Shield } from "lucide-react";
 import { calculateMaxFuelCapInr } from "../utils/spatial";
+import { predictFuelCapGpu } from "../utils/mlInference";
 
 export default function PublishRideModal({ open, onClose, onPublish, user }) {
   const [originName, setOriginName] = useState("Indiranagar Metro, Bengaluru");
@@ -15,7 +16,9 @@ export default function PublishRideModal({ open, onClose, onPublish, user }) {
   if (!open) return null;
 
   const cap = calculateMaxFuelCapInr({ distanceKm, vehicleType, seats });
-  const [priceInr, setPriceInr] = useState(cap.maxAllowedShareInr);
+  const gpuPredictedCap = predictFuelCapGpu({ distanceKm, vehicleType, seatsShared: seats });
+  const effectiveCap = Math.min(cap.maxAllowedShareInr, gpuPredictedCap);
+  const [priceInr, setPriceInr] = useState(effectiveCap);
 
   const handleSubmit = (e) => {
     e.preventDefault();
