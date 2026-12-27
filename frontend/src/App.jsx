@@ -22,7 +22,7 @@ import ActiveRideSafety from "./components/ActiveRideSafety";
 import LocationSearchPanel from "./components/LocationSearchPanel";
 import { MAHARASHTRA_PLACES, MAHARASHTRA_SEED_RIDES } from "./data/maharashtraGeo";
 import { TRANSLATIONS } from "./i18n/translations";
-import { fetchOsrmRoute, matchPassengerToPolyline } from "./utils/spatial";
+import { calculateMaxFuelCapInr, fetchOsrmRoute, formatClockTiming, matchPassengerToPolyline } from "./utils/spatial";
 import { parseNaturalLanguageRideLocal } from "./utils/mlInference";
 
 const DEFAULT_PREFS = [
@@ -52,6 +52,7 @@ export default function App() {
   const [freeOnlyFilter, setFreeOnlyFilter] = useState(false);
 
   const [selectedRide, setSelectedRide] = useState(MAHARASHTRA_SEED_RIDES[0]);
+  const [userRoute, setUserRoute] = useState(null); // { polyline, distanceKm, durationMin, streets }
   const [activeRide, setActiveRide] = useState(null);
   const [liveGps, setLiveGps] = useState(null);
   const [user, setUser] = useState(() => {
@@ -73,6 +74,93 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem("rs_lang", lang);
   }, [lang]);
+
+  // Automatically sync real OSRM street-level route, lanes & timing whenever pickup/dropoff changes
+  useEffect(() => {
+    let cancelled = false;
+    async function syncRoute() {
+      if (!pickup || !dropoff) return;
+      const route = await fetchOsrmRoute(pickup, dropoff);
+      if (cancelled) return;
+      setUserRoute(route);
+      const timing = formatClockTiming(10, route.durationMin);
+      const capCar = calculateMaxFuelCapInr({ distanceKm: route.distanceKm, vehicleType: "car", seats: 2 });
+      const capBike = calculateMaxFuelCapInr({ distanceKm: route.distanceKm, vehicleType: "bike", seats: 1 });
+
+      // Update / inject live street-matched rides for the searched corridor
+      setRides((prev) => {
+        const customCar = {
+          id: "live-car",
+          driverName: "Omkar Deshpande",
+          driverGender: "male",
+          verifiedKyc: true,
+          selfieMatched: true,
+          rating: 4.96,
+          vehicleType: "car",
+          vehicleModel: "Maruti Baleno",
+          plateNumber: "MH-12-RS-9102",
+          originName: pickup.name || "Selected Pickup",
+          destName: dropoff.name || "Selected Drop-off",
+          corridorTag: route.streets?.[0] ? `Via ${route.streets[0]}` : "OSRM Live Route",
+          departureTime: `${timing.depStr} → ${timing.arrStr} (${route.durationMin} min)`,
+          seatsAvailable: 2,
+          totalSeats: 3,
+          isFree: false,
+          priceInr: capCar.maxAllowedShareInr,
+          commercialFareInr: capCar.commercialFareInr,
+          womenOnly: false,
+          distanceKm: route.distanceKm,
+          boardingPin: "5192",
+          polyline: route.polyline,
+        };
+        const customBike = {
+          id: "live-bike",
+          driverName: "Tejaswini Kulkarni",
+          driverGender: "female",
+          verifiedKyc: true,
+          selfieMatched: true,
+          rating: 4.99,
+          vehicleType: "bike",
+          vehicleModel: "TVS iQube EV",
+          plateNumber: "MH-14-EV-4420",
+          originName: pickup.name || "Selected Pickup",
+          destName: dropoff.name || "Selected Drop-off",
+          corridorTag: route.streets?.[1] ? `Via ${route.streets[1]}` : "OSRM Street Match",
+          departureTime: `${timing.depStr} → ${timing.arrStr} (${route.durationMin} min)`,
+          seatsAvailable: 1,
+          totalSeats: 1,
+          isFree: false,
+          priceInr: capBike.maxAllowedShareInr,
+          commercialFareInr: capBike.commercialFareInr,
+          womenOnly: true,
+          distanceKm: route.distanceKm,
+          boardingPin: "8043",
+          polyline: route.polyline,
+        };
+        const base = prev.filter((r) => r.id !== "live-car" && r.id !== "live-bike");
+        return [customCar, customBike, ...base];
+      });
+      setSelectedRide((prevSel) =>
+        prevSel?.id === "live-bike"
+          ? prevSel
+          : {
+              id: "live-car",
+              polyline: route.polyline,
+              originName: pickup.name,
+              destName: dropoff.name,
+            }
+      );
+      setStatusBanner(
+        `OSRM Live Sync: ${route.distanceKm} km • ${route.durationMin} min (${timing.depStr} → ${timing.arrStr})${
+          route.streets?.length ? ` • Streets: ${route.streets.slice(0, 3).join(" → ")}` : ""
+        }`
+      );
+    }
+    syncRoute();
+    return () => {
+      cancelled = true;
+    };
+  }, [pickup, dropoff]);
 
   // Simulate live GPS telemetry along active ride polyline
   useEffect(() => {
@@ -506,6 +594,7 @@ export default function App() {
               userLocation={userLocation}
               pickup={pickup}
               dropoff={dropoff}
+              userRoutePolyline={userRoute?.polyline}
               selectedRide={selectedRide}
               liveGps={liveGps}
               theme={theme}
