@@ -1,0 +1,63 @@
+{
+  "device": "cuda",
+  "gpu_name": "NVIDIA GeForce RTX 5050 Laptop GPU",
+  "cuda_version": "12.8",
+  "training_seconds": 21.33,
+  "anomaly_model": {
+    "feature_cols": [
+      "deviation_m",
+      "speed_kmh",
+      "stop_duration_s",
+      "hour_of_day",
+      "progress_ratio",
+      "heading_diff_deg",
+      "is_night"
+    ],
+    "mean": [
+      136.21905856877333,
+      36.49838243677676,
+      67.69302336283744,
+      11.176575,
+      0.50163079517968,
+      20.532614601630655,
+      0.454175
+    ],
+    "scale": [
+      254.42112804097948,
+      18.947571425560582,
+      142.24661420055057,
+      7.302944356174164,
+      0.26658232806166804,
+      28.15639388324061,
+      0.4978956410484028
+    ],
+    "val_accuracy": 1.0
+  },
+  "fuel_cap_model": {
+    "feature_cols": [
+      "distance_km",
+      "vehicle_type",
+      "hour_of_day",
+      "traffic_factor",
+      "seats_shared",
+      "is_intercity"
+    ],
+    "mean": [
+      193.39339000701904,
+      0.5799,
+      11.44835,
+      1.2272454501748085,
+      1.5805,
+      0.8299
+    ],
+    "scale": [
+      84.92770294537227,
+      0.49357470559177086,
+      6.920276893123638,
+      0.17310304216944616,
+      0.7934858221796226,
+      0.37572062759446057
+    ],
+    "val_mae_inr": 9.91
+  }
+}
