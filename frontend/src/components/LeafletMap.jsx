@@ -170,8 +170,8 @@ export default function LeafletMap({
   return (
     <div
       ref={containerRef}
-      className="h-full w-full min-h-[420px] rounded-2xl overflow-hidden"
-      style={{ minHeight: "420px" }}
+      className="w-full h-[480px] lg:h-[640px] rounded-2xl overflow-hidden relative z-0"
+      style={{ width: "100%", height: "540px" }}
     />
   );
 }
