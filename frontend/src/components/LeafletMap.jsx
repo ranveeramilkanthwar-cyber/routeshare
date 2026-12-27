@@ -17,22 +17,25 @@ export default function LeafletMap({
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
-    const map = L.map(containerRef.current, {
+    const Leaflet = window.L || L;
+    const map = Leaflet.map(containerRef.current, {
       center: [center.lat, center.lng],
       zoom: 13,
       zoomControl: false,
     });
 
-    L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-      attribution: "&copy; OpenStreetMap &copy; CARTO",
+    Leaflet.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap contributors",
       maxZoom: 19,
     }).addTo(map);
 
-    L.control.zoom({ position: "bottomright" }).addTo(map);
+    Leaflet.control.zoom({ position: "bottomright" }).addTo(map);
 
-    const layerGroup = L.layerGroup().addTo(map);
+    const layerGroup = Leaflet.layerGroup().addTo(map);
     mapRef.current = map;
     layersRef.current = layerGroup;
+
+    setTimeout(() => map.invalidateSize(), 200);
 
     map.on("click", (e) => {
       if (onMapClick) onMapClick({ lat: e.latlng.lat, lng: e.latlng.lng });
