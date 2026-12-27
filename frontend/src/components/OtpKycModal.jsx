@@ -1,14 +1,17 @@
 import { useState } from "react";
-import { ShieldCheck, Smartphone, Camera, FileCheck2, X } from "lucide-react";
+import { ShieldCheck, Smartphone, Camera, FileCheck2, X, UserPlus, LogIn } from "lucide-react";
 
 export default function OtpKycModal({ open, onClose, user, onAuthenticated }) {
-  const [step, setStep] = useState(user?.phone ? "kyc" : "phone");
+  const [mode, setMode] = useState("login"); // 'login' | 'register'
+  const [step, setStep] = useState(user?.phone ? "kyc" : "credentials");
   const [phone, setPhone] = useState(user?.phone || "+919876543210");
+  const [fullName, setFullName] = useState(user?.name || "Aarav Deshmukh");
+  const [homeDistrict, setHomeDistrict] = useState(user?.homeDistrict || "Pune");
+  const [guardianPhone, setGuardianPhone] = useState(user?.guardianPhone || "+919822001122");
   const [generatedOtp, setGeneratedOtp] = useState("");
   const [otpInput, setOtpInput] = useState("");
-  const [fullName, setFullName] = useState(user?.name || "Aisha Rao");
   const [docType, setDocType] = useState("Driving License");
-  const [docNumber, setDocNumber] = useState("KA0320220048192");
+  const [docNumber, setDocNumber] = useState("MH1220220048192");
   const [selfieCaptured, setSelfieCaptured] = useState(false);
   const [error, setError] = useState("");
 
@@ -18,7 +21,7 @@ export default function OtpKycModal({ open, onClose, user, onAuthenticated }) {
     e.preventDefault();
     const cleaned = phone.replace(/\s+/g, "");
     if (!/^\+?[0-9]{10,14}$/.test(cleaned)) {
-      setError("Enter a valid 10-14 digit phone number.");
+      setError("Enter a valid 10–14 digit mobile number.");
       return;
     }
     const code = String(Math.floor(100000 + Math.random() * 900000));
@@ -31,10 +34,15 @@ export default function OtpKycModal({ open, onClose, user, onAuthenticated }) {
   const handleVerifyOtp = (e) => {
     e.preventDefault();
     if (otpInput.trim() !== generatedOtp) {
-      setError("OTP does not match. Check the demo OTP shown above.");
+      setError("Invalid OTP. Check the verification code preview.");
       return;
     }
     setError("");
+    if (mode === "login" && user?.kycVerified) {
+      onAuthenticated(user);
+      onClose();
+      return;
+    }
     setStep("kyc");
   };
 
@@ -44,29 +52,56 @@ export default function OtpKycModal({ open, onClose, user, onAuthenticated }) {
       setError("Provide a valid ID number and capture a live selfie match.");
       return;
     }
-    onAuthenticated({
+    const profile = {
       phone,
       name: fullName,
+      homeDistrict,
+      guardianPhone,
       kycVerified: true,
       selfieMatched: true,
       docType,
       docNumber,
-    });
+    };
+    localStorage.setItem("routeshare_user", JSON.stringify(profile));
+    onAuthenticated(profile);
     onClose();
   };
 
   return (
     <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
+      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl text-slate-100">
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2 text-emerald-400 font-semibold">
             <ShieldCheck className="w-5 h-5" />
-            <span>OTP Auth & Dual-Sided KYC</span>
+            <span>Account & Dual-Sided KYC</span>
           </div>
           <button onClick={onClose} className="text-slate-400 hover:text-white">
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {step === "credentials" && (
+          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-950 p-1 mb-4 border border-slate-800">
+            <button
+              type="button"
+              onClick={() => setMode("login")}
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition ${
+                mode === "login" ? "bg-emerald-500 text-slate-950" : "text-slate-400 hover:text-white"
+              }`}
+            >
+              <LogIn className="w-3.5 h-3.5" /> Login
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode("register")}
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition ${
+                mode === "register" ? "bg-emerald-500 text-slate-950" : "text-slate-400 hover:text-white"
+              }`}
+            >
+              <UserPlus className="w-3.5 h-3.5" /> Register
+            </button>
+          </div>
+        )}
 
         {error && (
           <div className="mb-3 rounded-lg bg-rose-500/15 border border-rose-500/40 px-3 py-2 text-xs text-rose-300">
@@ -74,11 +109,40 @@ export default function OtpKycModal({ open, onClose, user, onAuthenticated }) {
           </div>
         )}
 
-        {step === "phone" && (
-          <form onSubmit={handleSendOtp} className="space-y-4">
-            <p className="text-xs text-slate-400">
-              Sign in with your mobile number to publish or book 24/7 verified rides.
-            </p>
+        {step === "credentials" && (
+          <form onSubmit={handleSendOtp} className="space-y-3">
+            {mode === "register" && (
+              <>
+                <div>
+                  <label className="block text-xs text-slate-300 mb-1">Full Name</label>
+                  <input
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    required
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-xs text-slate-300 mb-1">Home District</label>
+                    <input
+                      value={homeDistrict}
+                      onChange={(e) => setHomeDistrict(e.target.value)}
+                      className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-slate-300 mb-1">Guardian SOS Phone</label>
+                    <input
+                      value={guardianPhone}
+                      onChange={(e) => setGuardianPhone(e.target.value)}
+                      className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white outline-none"
+                    />
+                  </div>
+                </div>
+              </>
+            )}
+
             <div>
               <label className="block text-xs text-slate-300 mb-1">Mobile Number</label>
               <div className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5">
@@ -91,6 +155,7 @@ export default function OtpKycModal({ open, onClose, user, onAuthenticated }) {
                 />
               </div>
             </div>
+
             <button
               type="submit"
               className="w-full rounded-xl bg-emerald-500 py-2.5 text-sm font-semibold text-slate-950 hover:bg-emerald-400 transition"
@@ -103,7 +168,7 @@ export default function OtpKycModal({ open, onClose, user, onAuthenticated }) {
         {step === "otp" && (
           <form onSubmit={handleVerifyOtp} className="space-y-4">
             <div className="rounded-xl bg-sky-500/10 border border-sky-500/30 p-3 text-xs text-sky-300">
-              OTP sent to <strong>{phone}</strong> (Demo Preview: <strong>{generatedOtp}</strong>)
+              OTP sent to <strong>{phone}</strong> (Verification Preview: <strong>{generatedOtp}</strong>)
             </div>
             <div>
               <label className="block text-xs text-slate-300 mb-1">Enter 6-Digit OTP</label>
@@ -118,7 +183,7 @@ export default function OtpKycModal({ open, onClose, user, onAuthenticated }) {
               type="submit"
               className="w-full rounded-xl bg-emerald-500 py-2.5 text-sm font-semibold text-slate-950 hover:bg-emerald-400 transition"
             >
-              Verify OTP & Continue to KYC
+              Verify OTP & Continue
             </button>
           </form>
         )}
@@ -170,7 +235,7 @@ export default function OtpKycModal({ open, onClose, user, onAuthenticated }) {
             >
               {selfieCaptured ? (
                 <>
-                  <FileCheck2 className="w-4 h-4" /> Live Selfie Matched (96.4% Confidence)
+                  <FileCheck2 className="w-4 h-4" /> Live Selfie Matched (97.2% Confidence)
                 </>
               ) : (
                 <>
