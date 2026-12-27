@@ -519,8 +519,11 @@ export default function App() {
                         <div className="text-base font-extrabold text-emerald-500">
                           ₹{ride.priceInr}
                         </div>
-                        <div className="text-[10px] opacity-50 line-through">
-                          Cab ₹{ride.commercialFareInr}
+                        <div className="text-[10px] opacity-60 line-through">
+                          Ola/Uber/Rapido ₹{ride.commercialFareInr}
+                        </div>
+                        <div className="text-[10px] font-semibold text-emerald-400">
+                          Save {Math.round((1 - ride.priceInr / Math.max(1, ride.commercialFareInr)) * 100)}%
                         </div>
                       </>
                     )}
@@ -560,9 +563,16 @@ export default function App() {
 
             <div className="flex flex-wrap items-center gap-2">
               <select
+                value={center.name || ""}
                 onChange={(e) => {
                   const p = MAHARASHTRA_PLACES.find((x) => x.name === e.target.value);
-                  if (p) setCenter({ name: p.name, lat: p.lat, lng: p.lng });
+                  if (p) {
+                    const nextCenter = { name: p.name, lat: p.lat, lng: p.lng };
+                    setCenter(nextCenter);
+                    setPickup(nextCenter);
+                    setSelectedRide(null);
+                    setStatusBanner(`Map & Pickup synced to ${p.name} (${p.district}).`);
+                  }
                 }}
                 className={`rounded-xl border px-2.5 py-1.5 text-xs outline-none ${isDark ? "border-slate-700 bg-slate-950 text-white" : "border-slate-300 bg-slate-50 text-slate-900"}`}
               >
