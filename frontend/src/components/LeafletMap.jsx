@@ -25,6 +25,13 @@ export default function LeafletMap({
     onMapClickRef.current = onMapClick;
   }, [onMapClick]);
 
+  // Pan map immediately whenever user explicitly changes center (e.g. District selector or GPS)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !center) return;
+    map.setView([center.lat, center.lng], 12);
+  }, [center]);
+
   useEffect(() => {
     const Leaflet = window.L;
     if (!containerRef.current || mapRef.current || !Leaflet) return;
@@ -85,6 +92,13 @@ export default function LeafletMap({
       maxZoom: 19,
     }).addTo(map);
   }, [theme]);
+
+  // Pan map immediately whenever user explicitly changes center (e.g. District selector or GPS)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !center) return;
+    map.setView([center.lat, center.lng], 12);
+  }, [center]);
 
   useEffect(() => {
     const Leaflet = window.L;
