@@ -1,0 +1,19 @@
+{
+  "name": "routeshare-backend",
+  "version": "1.0.0",
+  "description": "RouteShare 24/7 Peer-to-Peer Intracity & Intercity Ride-Sharing API & Socket.io Server",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test tests/api.test.js"
+  },
+  "dependencies": {
+    "@google/genai": "^1.0.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  }
+}
