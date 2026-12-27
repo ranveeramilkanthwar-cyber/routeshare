@@ -87,10 +87,10 @@ export function matchPassengerToPolyline(polyline, pickup, dropoff, corridorMete
 
 export function calculateMaxFuelCapInr({ distanceKm, vehicleType, seats = 1 }) {
   const isBike = vehicleType === "bike";
-  const commercialBase = isBike ? 20 : 45;
-  const commercialRate = isBike ? 11.5 : 21.0;
-  const commercialFare = commercialBase + distanceKm * commercialRate;
-  const fuelPerKm = isBike ? 2.6 : 7.2;
+  const commercialFare = isBike
+    ? 15 + Math.max(0, distanceKm - 1.5) * 10.27
+    : 33 + Math.max(0, distanceKm - 1.5) * 21.9;
+  const fuelPerKm = isBike ? 2.65 : 7.35;
   const fairSplit = (distanceKm * fuelPerKm) / (seats + 1);
   return {
     commercialFareInr: Math.round(commercialFare),
