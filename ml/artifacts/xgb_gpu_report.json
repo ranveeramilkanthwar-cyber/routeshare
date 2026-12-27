@@ -1,0 +1,15 @@
+{
+  "engine": "XGBoost CUDA (tree_method=hist, device=cuda)",
+  "total_rows_trained": 1300000,
+  "total_seconds": 7.22,
+  "fuel_cap_1m": {
+    "rows": 1000000,
+    "val_mae_inr": 0.613,
+    "seconds": 4.51
+  },
+  "anomaly_300k": {
+    "rows": 300000,
+    "val_accuracy": 1.0,
+    "seconds": 2.68
+  }
+}
