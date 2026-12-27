@@ -1,6 +1,9 @@
 import { useEffect, useRef } from "react";
-import L from "leaflet";
 
+/**
+ * Interactive Leaflet 2.0 Map Component (from https://github.com/Leaflet/Leaflet)
+ * Uses Leaflet 2.0 class API: LeafletMap, TileLayer, ZoomControl, LayerGroup, CircleMarker, Polyline, LatLngBounds
+ */
 export default function LeafletMap({
   center,
   userLocation,
@@ -13,49 +16,58 @@ export default function LeafletMap({
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const layersRef = useRef(null);
+  const onMapClickRef = useRef(onMapClick);
 
   useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
+    onMapClickRef.current = onMapClick;
+  }, [onMapClick]);
 
-    const Leaflet = window.L || L;
-    const map = Leaflet.map(containerRef.current, {
+  useEffect(() => {
+    const Leaflet = window.L;
+    if (!containerRef.current || mapRef.current || !Leaflet) return;
+
+    const map = new Leaflet.LeafletMap(containerRef.current, {
       center: [center.lat, center.lng],
       zoom: 13,
       zoomControl: false,
     });
 
-    Leaflet.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    new Leaflet.TileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: "&copy; OpenStreetMap contributors",
       maxZoom: 19,
     }).addTo(map);
 
-    Leaflet.control.zoom({ position: "bottomright" }).addTo(map);
+    new Leaflet.ZoomControl({ position: "bottomright" }).addTo(map);
 
-    const layerGroup = Leaflet.layerGroup().addTo(map);
+    const layerGroup = new Leaflet.LayerGroup().addTo(map);
     mapRef.current = map;
     layersRef.current = layerGroup;
 
-    setTimeout(() => map.invalidateSize(), 200);
-
     map.on("click", (e) => {
-      if (onMapClick) onMapClick({ lat: e.latlng.lat, lng: e.latlng.lng });
+      if (onMapClickRef.current && e?.latlng) {
+        onMapClickRef.current({ lat: e.latlng.lat, lng: e.latlng.lng });
+      }
     });
+
+    setTimeout(() => map.invalidateSize(), 250);
 
     return () => {
       map.remove();
       mapRef.current = null;
+      layersRef.current = null;
     };
   }, []);
 
   useEffect(() => {
+    const Leaflet = window.L;
     const map = mapRef.current;
     const layers = layersRef.current;
-    if (!map || !layers) return;
+    if (!map || !layers || !Leaflet) return;
 
     layers.clearLayers();
 
     if (userLocation) {
-      L.circleMarker([userLocation.lat, userLocation.lng], {
+      new Leaflet.CircleMarker([userLocation.lat, userLocation.lng], {
         radius: 9,
         color: "#38bdf8",
         fillColor: "#0ea5e9",
@@ -67,7 +79,7 @@ export default function LeafletMap({
     }
 
     if (pickup) {
-      L.circleMarker([pickup.lat, pickup.lng], {
+      new Leaflet.CircleMarker([pickup.lat, pickup.lng], {
         radius: 8,
         color: "#10b981",
         fillColor: "#10b981",
@@ -79,7 +91,7 @@ export default function LeafletMap({
     }
 
     if (dropoff) {
-      L.circleMarker([dropoff.lat, dropoff.lng], {
+      new Leaflet.CircleMarker([dropoff.lat, dropoff.lng], {
         radius: 8,
         color: "#f43f5e",
         fillColor: "#f43f5e",
@@ -92,21 +104,21 @@ export default function LeafletMap({
 
     if (selectedRide?.polyline?.length >= 2) {
       const latlngs = selectedRide.polyline.map((p) => [p.lat, p.lng]);
-      L.polyline(latlngs, {
+      new Leaflet.Polyline(latlngs, {
         color: "#10b981",
         weight: 5,
-        opacity: 0.88,
+        opacity: 0.9,
       }).addTo(layers);
 
-      L.polyline(latlngs, {
+      new Leaflet.Polyline(latlngs, {
         color: "#34d399",
         weight: 18,
-        opacity: 0.12,
+        opacity: 0.14,
       }).addTo(layers);
 
-      map.fitBounds(L.latLngBounds(latlngs), { padding: [45, 45], maxZoom: 14 });
+      map.fitBounds(new Leaflet.LatLngBounds(latlngs), { padding: [45, 45], maxZoom: 14 });
     } else if (pickup && dropoff) {
-      const bounds = L.latLngBounds([
+      const bounds = new Leaflet.LatLngBounds([
         [pickup.lat, pickup.lng],
         [dropoff.lat, dropoff.lng],
       ]);
@@ -116,7 +128,7 @@ export default function LeafletMap({
     }
 
     if (liveGps) {
-      L.circleMarker([liveGps.lat, liveGps.lng], {
+      new Leaflet.CircleMarker([liveGps.lat, liveGps.lng], {
         radius: 10,
         color: "#fbbf24",
         fillColor: "#f59e0b",
@@ -128,5 +140,11 @@ export default function LeafletMap({
     }
   }, [center, userLocation, pickup, dropoff, selectedRide, liveGps]);
 
-  return <div ref={containerRef} className="h-full w-full rounded-2xl overflow-hidden" />;
+  return (
+    <div
+      ref={containerRef}
+      className="h-full w-full min-h-[380px] rounded-2xl overflow-hidden"
+      style={{ minHeight: "380px" }}
+    />
+  );
 }
