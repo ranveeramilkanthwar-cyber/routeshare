@@ -71,17 +71,26 @@ export function matchPassengerToPolyline(polyline, pickup, dropoff, corridorMete
 
 export async function fetchOsrmRoute(start, end) {
   try {
-    const url = `https://router.project-osrm.org/route/v1/driving/${start.lng},${start.lat};${end.lng},${end.lat}?overview=full&geometries=geojson`;
+    const url = `https://router.project-osrm.org/route/v1/driving/${start.lng},${start.lat};${end.lng},${end.lat}?overview=full&geometries=geojson&steps=true`;
     const resp = await fetch(url);
     if (!resp.ok) throw new Error("OSRM unavailable");
     const data = await resp.json();
     const route = data.routes?.[0];
     if (!route) throw new Error("No route");
     const coords = route.geometry.coordinates.map(([lng, lat]) => ({ lat, lng }));
+    const streetNames = [];
+    for (const leg of route.legs || []) {
+      for (const step of leg.steps || []) {
+        if (step.name && !streetNames.includes(step.name)) {
+          streetNames.push(step.name);
+        }
+      }
+    }
     return {
       polyline: coords,
       distanceKm: Number((route.distance / 1000).toFixed(1)),
       durationMin: Math.max(1, Math.round(route.duration / 60)),
+      streets: streetNames.slice(0, 6),
       source: "osrm",
     };
   } catch {
@@ -93,10 +102,20 @@ export async function fetchOsrmRoute(start, end) {
         end,
       ],
       distanceKm: Math.max(1, distKm),
-      durationMin: Math.max(5, Math.round(distKm * 2.4)),
+      durationMin: Math.max(5, Math.round(distKm * 2.1)),
+      streets: ["Local Corridor"],
       source: "fallback",
     };
   }
+}
+
+export function formatClockTiming(offsetMins = 10, durationMin = 30) {
+  const now = new Date();
+  const dep = new Date(now.getTime() + offsetMins * 60000);
+  const arr = new Date(dep.getTime() + durationMin * 60000);
+  const fmt = (d) =>
+    d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: true });
+  return { depStr: fmt(dep), arrStr: fmt(arr) };
 }
 
 export function calculateMaxFuelCapInr({ distanceKm, vehicleType, seats = 1 }) {
