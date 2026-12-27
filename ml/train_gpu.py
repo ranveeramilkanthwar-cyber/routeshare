@@ -28,9 +28,8 @@ class RouteAnomalyNet(nn.Module):
         super().__init__()
         self.net = nn.Sequential(
             nn.Linear(in_dim, 64),
+            nn.LayerNorm(64),
             nn.ReLU(),
-            nn.BatchNorm1d(64),
-            nn.Dropout(0.1),
             nn.Linear(64, 64),
             nn.ReLU(),
             nn.Linear(64, 32),
@@ -78,8 +77,8 @@ def train_anomaly_model(device):
     X_train = scaler.fit_transform(X_train).astype(np.float32)
     X_val = scaler.transform(X_val).astype(np.float32)
 
-    X_tr_t = torch.tensor(X_train, device=device)
-    y_tr_t = torch.tensor(y_train, device=device)
+    X_tr_t = torch.tensor(X_train)
+    y_tr_t = torch.tensor(y_train)
     X_va_t = torch.tensor(X_val, device=device)
     y_va_t = torch.tensor(y_val, device=device)
 
@@ -89,14 +88,14 @@ def train_anomaly_model(device):
 
     batch_size = 1024
     best_acc = 0.0
-    for epoch in range(1, 26):
+    for epoch in range(1, 16):
         model.train()
-        perm = torch.randperm(len(X_tr_t), device=device)
+        perm = torch.randperm(len(X_tr_t))
         for i in range(0, len(X_tr_t), batch_size):
             idx = perm[i : i + batch_size]
             opt.zero_grad()
-            out = model(X_tr_t[idx])
-            loss = loss_fn(out, y_tr_t[idx])
+            out = model(X_tr_t[idx].to(device))
+            loss = loss_fn(out, y_tr_t[idx].to(device))
             loss.backward()
             opt.step()
 
@@ -134,8 +133,8 @@ def train_fuel_model(device):
     X_train = scaler.fit_transform(X_train).astype(np.float32)
     X_val = scaler.transform(X_val).astype(np.float32)
 
-    X_tr_t = torch.tensor(X_train, device=device)
-    y_tr_t = torch.tensor(y_train, device=device)
+    X_tr_t = torch.tensor(X_train)
+    y_tr_t = torch.tensor(y_train)
     X_va_t = torch.tensor(X_val, device=device)
     y_va_t = torch.tensor(y_val, device=device)
 
@@ -143,16 +142,16 @@ def train_fuel_model(device):
     opt = torch.optim.AdamW(model.parameters(), lr=5e-3, weight_decay=1e-4)
     loss_fn = nn.MSELoss()
 
-    batch_size = 512
+    batch_size = 1024
     best_mae = 1e9
-    for epoch in range(1, 36):
+    for epoch in range(1, 16):
         model.train()
-        perm = torch.randperm(len(X_tr_t), device=device)
+        perm = torch.randperm(len(X_tr_t))
         for i in range(0, len(X_tr_t), batch_size):
             idx = perm[i : i + batch_size]
             opt.zero_grad()
-            pred = model(X_tr_t[idx])
-            loss = loss_fn(pred, y_tr_t[idx])
+            pred = model(X_tr_t[idx].to(device))
+            loss = loss_fn(pred, y_tr_t[idx].to(device))
             loss.backward()
             opt.step()
 
@@ -180,6 +179,8 @@ def main():
     print(f"Training on device={device} ({gpu_name})")
 
     anomaly_meta = train_anomaly_model(device)
+    if use_cuda:
+        torch.cuda.empty_cache()
     fuel_meta = train_fuel_model(device)
 
     report = {
