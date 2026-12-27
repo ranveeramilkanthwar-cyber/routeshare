@@ -24,6 +24,12 @@ export default function OtpKycModal({ open, onClose, user, onAuthenticated }) {
       setError("Enter a valid 10–14 digit mobile number.");
       return;
     }
+    const accounts = JSON.parse(localStorage.getItem("routeshare_accounts") || "{}");
+    if (mode === "login" && !accounts[cleaned]) {
+      setError("No account found for this number. Please switch to Register first.");
+      setMode("register");
+      return;
+    }
     const code = String(Math.floor(100000 + Math.random() * 900000));
     setGeneratedOtp(code);
     setOtpInput(code);
@@ -38,8 +44,11 @@ export default function OtpKycModal({ open, onClose, user, onAuthenticated }) {
       return;
     }
     setError("");
-    if (mode === "login" && user?.kycVerified) {
-      onAuthenticated(user);
+    const cleaned = phone.replace(/\s+/g, "");
+    const accounts = JSON.parse(localStorage.getItem("routeshare_accounts") || "{}");
+    if (mode === "login" && accounts[cleaned]?.kycVerified) {
+      localStorage.setItem("routeshare_user", JSON.stringify(accounts[cleaned]));
+      onAuthenticated(accounts[cleaned]);
       onClose();
       return;
     }
@@ -52,8 +61,9 @@ export default function OtpKycModal({ open, onClose, user, onAuthenticated }) {
       setError("Provide a valid ID number and capture a live selfie match.");
       return;
     }
+    const cleaned = phone.replace(/\s+/g, "");
     const profile = {
-      phone,
+      phone: cleaned,
       name: fullName,
       homeDistrict,
       guardianPhone,
@@ -62,6 +72,9 @@ export default function OtpKycModal({ open, onClose, user, onAuthenticated }) {
       docType,
       docNumber,
     };
+    const accounts = JSON.parse(localStorage.getItem("routeshare_accounts") || "{}");
+    accounts[cleaned] = profile;
+    localStorage.setItem("routeshare_accounts", JSON.stringify(accounts));
     localStorage.setItem("routeshare_user", JSON.stringify(profile));
     onAuthenticated(profile);
     onClose();
