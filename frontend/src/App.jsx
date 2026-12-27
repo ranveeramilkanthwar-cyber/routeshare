@@ -63,6 +63,7 @@ export default function App() {
   });
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [publishModalOpen, setPublishModalOpen] = useState(false);
+  const [pendingAction, setPendingAction] = useState(null); // { type: 'publish' } | { type: 'book', ride }
   const [statusBanner, setStatusBanner] = useState("");
 
   useEffect(() => {
@@ -134,7 +135,7 @@ export default function App() {
     setWomenOnlyFilter(parsed.womenOnly);
     setFreeOnlyFilter(parsed.freeOnly);
     if (parsed.intent === "offer") {
-      setPublishModalOpen(true);
+      handleOpenPublish();
     } else {
       setStatusBanner(
         `Matched: ${parsed.vehicleType.toUpperCase()} • ${
@@ -167,14 +168,32 @@ export default function App() {
       }));
   }, [rides, vehicleFilter, womenOnlyFilter, freeOnlyFilter, pickup, dropoff, corridorKm]);
 
+  const handleOpenPublish = () => {
+    if (!user?.kycVerified) {
+      setPendingAction({ type: "publish" });
+      setAuthModalOpen(true);
+      setStatusBanner("Login or Register + KYC required before adding a ride.");
+      return;
+    }
+    setPublishModalOpen(true);
+  };
+
   const handleBookRide = (ride) => {
     if (!user?.kycVerified) {
+      setPendingAction({ type: "book", ride });
       setAuthModalOpen(true);
-      setStatusBanner("Please Login / Register & complete KYC before boarding.");
+      setStatusBanner("Login or Register + KYC required before booking a ride.");
       return;
     }
     setActiveRide(ride);
     setSelectedRide(ride);
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem("routeshare_user");
+    setUser(null);
+    setActiveRide(null);
+    setStatusBanner("Logged out. Please Login or Register to book or add rides.");
   };
 
   const shellClass = isDark ? "bg-slate-950 text-slate-100" : "bg-slate-50 text-slate-900";
@@ -233,26 +252,32 @@ export default function App() {
           </button>
 
           <button
-            onClick={() => setPublishModalOpen(true)}
+            onClick={handleOpenPublish}
             className="flex items-center gap-1 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 transition"
           >
             <Plus className="w-4 h-4" /> {t.offerSeat}
           </button>
 
-          <button
-            onClick={() => setAuthModalOpen(true)}
-            className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${isDark ? "border-slate-700 bg-slate-950 hover:border-slate-500" : "border-slate-300 bg-white hover:bg-slate-100"}`}
-          >
-            {user?.kycVerified ? (
-              <>
+          {user?.kycVerified ? (
+            <div className="flex items-center gap-1.5">
+              <span className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium ${isDark ? "border-slate-700 bg-slate-950" : "border-slate-300 bg-white"}`}>
                 <UserCheck className="w-4 h-4 text-emerald-500" /> {user.name.split(" ")[0]}
-              </>
-            ) : (
-              <>
-                <ShieldCheck className="w-4 h-4 text-sky-500" /> {t.loginRegister}
-              </>
-            )}
-          </button>
+              </span>
+              <button
+                onClick={handleLogout}
+                className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-2.5 py-2 text-xs font-medium text-rose-400 hover:bg-rose-500/20"
+              >
+                Logout
+              </button>
+            </div>
+          ) : (
+            <button
+              onClick={() => setAuthModalOpen(true)}
+              className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${isDark ? "border-slate-700 bg-slate-950 hover:border-slate-500" : "border-slate-300 bg-white hover:bg-slate-100"}`}
+            >
+              <ShieldCheck className="w-4 h-4 text-sky-500" /> {t.loginRegister}
+            </button>
+          )}
         </div>
       </header>
 
@@ -492,11 +517,21 @@ export default function App() {
 
       <OtpKycModal
         open={authModalOpen}
-        onClose={() => setAuthModalOpen(false)}
+        onClose={() => {
+          setAuthModalOpen(false);
+          setPendingAction(null);
+        }}
         user={user}
         onAuthenticated={(u) => {
           setUser(u);
           setStatusBanner(`Verified as ${u.name} (${u.docType} + Live Selfie).`);
+          if (pendingAction?.type === "publish") {
+            setPublishModalOpen(true);
+          } else if (pendingAction?.type === "book" && pendingAction.ride) {
+            setActiveRide(pendingAction.ride);
+            setSelectedRide(pendingAction.ride);
+          }
+          setPendingAction(null);
         }}
       />
 
