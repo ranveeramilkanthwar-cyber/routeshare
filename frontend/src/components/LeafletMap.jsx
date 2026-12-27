@@ -9,6 +9,7 @@ export default function LeafletMap({
   userLocation,
   pickup,
   dropoff,
+  userRoutePolyline,
   selectedRide,
   liveGps,
   theme = "dark",
@@ -129,6 +130,16 @@ export default function LeafletMap({
         .addTo(layers);
     }
 
+    if (userRoutePolyline?.length >= 2) {
+      const userLatLngs = userRoutePolyline.map((p) => [p.lat, p.lng]);
+      new Leaflet.Polyline(userLatLngs, {
+        color: "#38bdf8",
+        weight: 4,
+        dashArray: "8, 8",
+        opacity: 0.85,
+      }).addTo(layers);
+    }
+
     if (selectedRide?.polyline?.length >= 2) {
       const latlngs = selectedRide.polyline.map((p) => [p.lat, p.lng]);
       new Leaflet.Polyline(latlngs, {
@@ -165,7 +176,7 @@ export default function LeafletMap({
         .bindPopup("Live Vehicle GPS")
         .addTo(layers);
     }
-  }, [center, userLocation, pickup, dropoff, selectedRide, liveGps]);
+  }, [center, userLocation, pickup, dropoff, userRoutePolyline, selectedRide, liveGps]);
 
   return (
     <div
