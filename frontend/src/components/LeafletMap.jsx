@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
 
 /**
- * Interactive Leaflet 2.0 Map Component (from https://github.com/Leaflet/Leaflet)
- * Uses Leaflet 2.0 class API: LeafletMap, TileLayer, ZoomControl, LayerGroup, CircleMarker, Polyline, LatLngBounds
+ * Interactive Leaflet 2.0 Map Component (https://github.com/Leaflet/Leaflet)
+ * Supports Dark & Light themes, OSRM route polylines, corridor buffer & live GPS.
  */
 export default function LeafletMap({
   center,
@@ -11,10 +11,12 @@ export default function LeafletMap({
   dropoff,
   selectedRide,
   liveGps,
+  theme = "dark",
   onMapClick,
 }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
+  const tileRef = useRef(null);
   const layersRef = useRef(null);
   const onMapClickRef = useRef(onMapClick);
 
@@ -28,11 +30,16 @@ export default function LeafletMap({
 
     const map = new Leaflet.LeafletMap(containerRef.current, {
       center: [center.lat, center.lng],
-      zoom: 13,
+      zoom: 10,
       zoomControl: false,
     });
 
-    new Leaflet.TileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    const tileUrl =
+      theme === "dark"
+        ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+        : "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+
+    const tile = new Leaflet.TileLayer(tileUrl, {
       attribution: "&copy; OpenStreetMap contributors",
       maxZoom: 19,
     }).addTo(map);
@@ -41,6 +48,7 @@ export default function LeafletMap({
 
     const layerGroup = new Leaflet.LayerGroup().addTo(map);
     mapRef.current = map;
+    tileRef.current = tile;
     layersRef.current = layerGroup;
 
     map.on("click", (e) => {
@@ -54,9 +62,28 @@ export default function LeafletMap({
     return () => {
       map.remove();
       mapRef.current = null;
+      tileRef.current = null;
       layersRef.current = null;
     };
   }, []);
+
+  // Switch tile layer cleanly when theme toggles
+  useEffect(() => {
+    const Leaflet = window.L;
+    const map = mapRef.current;
+    if (!map || !Leaflet) return;
+    if (tileRef.current) {
+      map.removeLayer(tileRef.current);
+    }
+    const tileUrl =
+      theme === "dark"
+        ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+        : "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+    tileRef.current = new Leaflet.TileLayer(tileUrl, {
+      attribution: "&copy; OpenStreetMap contributors",
+      maxZoom: 19,
+    }).addTo(map);
+  }, [theme]);
 
   useEffect(() => {
     const Leaflet = window.L;
@@ -107,24 +134,24 @@ export default function LeafletMap({
       new Leaflet.Polyline(latlngs, {
         color: "#10b981",
         weight: 5,
-        opacity: 0.9,
+        opacity: 0.92,
       }).addTo(layers);
 
       new Leaflet.Polyline(latlngs, {
         color: "#34d399",
-        weight: 18,
+        weight: 20,
         opacity: 0.14,
       }).addTo(layers);
 
-      map.fitBounds(new Leaflet.LatLngBounds(latlngs), { padding: [45, 45], maxZoom: 14 });
+      map.fitBounds(new Leaflet.LatLngBounds(latlngs), { padding: [45, 45], maxZoom: 13 });
     } else if (pickup && dropoff) {
       const bounds = new Leaflet.LatLngBounds([
         [pickup.lat, pickup.lng],
         [dropoff.lat, dropoff.lng],
       ]);
-      map.fitBounds(bounds, { padding: [55, 55], maxZoom: 14 });
+      map.fitBounds(bounds, { padding: [55, 55], maxZoom: 13 });
     } else if (center) {
-      map.setView([center.lat, center.lng], 13);
+      map.setView([center.lat, center.lng], 10);
     }
 
     if (liveGps) {
@@ -143,8 +170,8 @@ export default function LeafletMap({
   return (
     <div
       ref={containerRef}
-      className="h-full w-full min-h-[380px] rounded-2xl overflow-hidden"
-      style={{ minHeight: "380px" }}
+      className="h-full w-full min-h-[420px] rounded-2xl overflow-hidden"
+      style={{ minHeight: "420px" }}
     />
   );
 }
