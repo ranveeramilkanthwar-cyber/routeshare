@@ -21,7 +21,7 @@ import { MAHARASHTRA_PLACES, MAHARASHTRA_SEED_RIDES, TEMPLE_SHORTCUTS } from "./
 import { TRANSLATIONS } from "./i18n/translations";
 import { db } from "./utils/database";
 import { calculateMaxFuelCapInr, fetchOsrmRoute, haversineMeters, matchPassengerToPolyline } from "./utils/spatial";
-import { generateVariedCorridorRides } from "./utils/rideGenerator";
+import { generateNearbyAreaRides, generateVariedCorridorRides } from "./utils/rideGenerator";
 
 const DEFAULT_PREFS = [
   { label: "Home", short: "Pune", name: "Shivajinagar, Pune", lat: 18.5308, lng: 73.8475 },
@@ -216,14 +216,24 @@ export default function App() {
     }
   };
 
-  // Suggest rides sorted by proximity to userLocation or pickup, or matched along corridor
-  const referencePoint = userLocation || pickup;
+  // Suggest rides strictly per user's current area/location or searched corridor (no stale static riders)
+  const referencePoint = pickup || userLocation;
   const matchedRides = useMemo(() => {
     if (!referencePoint && !dropoff) return [];
 
-    return rides
+    const hasFullRoute = Boolean(pickup && dropoff);
+    const areaRides =
+      !hasFullRoute && referencePoint
+        ? generateNearbyAreaRides(referencePoint, activePage === "intercity" ? "intercity" : "intracity", 4)
+        : [];
+
+    const sourceList = hasFullRoute
+      ? rides
+      : [...areaRides, ...rides.filter((r) => !r.isDynamic && r.id.startsWith("rs-"))];
+
+    return sourceList
       .filter((r) => {
-        if (r.isDynamic) return Boolean(pickup && dropoff);
+        if (r.isDynamic) return true;
         if (activePage === "intracity") return r.distanceKm <= 50;
         if (activePage === "intercity") return r.distanceKm > 35;
         return true;
