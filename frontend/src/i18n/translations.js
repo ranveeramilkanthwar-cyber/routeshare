@@ -29,6 +29,9 @@ export const TRANSLATIONS = {
     activeTrip: "Active 24/7 Trip",
     boardingPin: "Boarding PIN",
     sos: "SOS",
+    typeLocationPrompt: "Type your Pickup & Drop-off locations above (or tap the map) to find live corridor rides.",
+    templesTravel: "Temples & Travel",
+    featuredCorridors: "Trending Corridors",
   },
   mr: {
     navIntro: "ओळख",
@@ -60,6 +63,9 @@ export const TRANSLATIONS = {
     activeTrip: "सक्रिय २४/७ प्रवास",
     boardingPin: "बोर्डिंग पिन",
     sos: "मदत (SOS)",
+    typeLocationPrompt: "थेट राईड शोधण्यासाठी वर तुमचे पिकअप आणि गंतव्य ठिकाण टाइप करा (किंवा नकाशावर टॅप करा).",
+    templesTravel: "मंदिरे आणि पर्यटन",
+    featuredCorridors: "लोकप्रिय मार्ग",
   },
   hi: {
     navIntro: "परिचय",
@@ -91,5 +97,8 @@ export const TRANSLATIONS = {
     activeTrip: "सक्रिय 24/7 यात्रा",
     boardingPin: "बोर्डिंग पिन",
     sos: "आपातकाल (SOS)",
+    typeLocationPrompt: "लाइव राइड खोजने के लिए ऊपर अपना पिकअप और गंतव्य टाइप करें (या मैप पर टैप करें)।",
+    templesTravel: "मंदिर और यात्रा",
+    featuredCorridors: "लोकप्रिय मार्ग",
   },
 };
