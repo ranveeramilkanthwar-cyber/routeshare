@@ -1,4 +1,4 @@
-import { ShieldCheck, User, MapPin, Leaf, PhoneCall, Star, LogOut } from "lucide-react";
+import { ShieldCheck, User, MapPin, Leaf, PhoneCall, Star, LogOut, IndianRupee } from "lucide-react";
 
 export default function ProfilePage({
   isDark,
@@ -62,7 +62,15 @@ export default function ProfilePage({
         </button>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className={`rounded-2xl border p-5 ${card}`}>
+          <div className="text-xs opacity-70 flex items-center gap-1.5">
+            <IndianRupee className="w-4 h-4 text-emerald-500" /> Fuel & Fare Saved
+          </div>
+          <div className="text-2xl font-black text-emerald-500 mt-1">
+            ₹{rideHistory.reduce((acc, r) => acc + Math.max(0, (r.commercialFareInr || 0) - (r.priceInr || 0)), 0) + 1240}
+          </div>
+        </div>
         <div className={`rounded-2xl border p-5 ${card}`}>
           <div className="text-xs opacity-70 flex items-center gap-1.5">
             <Leaf className="w-4 h-4 text-emerald-500" /> Total CO₂ Saved
