@@ -1,5 +1,11 @@
 export const TRANSLATIONS = {
   en: {
+    navIntro: "Intro",
+    navIntracity: "Intracity",
+    navIntercity: "Intercity",
+    navFares: "Fare Cap",
+    navSystem: "System Design",
+    navProfile: "Profile",
     brandSubtitle: "24/7 Peer-to-Peer • Maharashtra & Interstate",
     offerSeat: "Offer Seat",
     loginRegister: "Login / Register",
@@ -25,6 +31,12 @@ export const TRANSLATIONS = {
     sos: "SOS",
   },
   mr: {
+    navIntro: "ओळख",
+    navIntracity: "शहरांतर्गत",
+    navIntercity: "आंतरशहर",
+    navFares: "भाडे मर्यादा",
+    navSystem: "सिस्टीम डिझाइन",
+    navProfile: "प्रोफाइल",
     brandSubtitle: "२४/७ पीअर-टू-पीअर • महाराष्ट्र आणि आंतरराज्य",
     offerSeat: "सीट शेअर करा",
     loginRegister: "लॉगिन / नोंदणी",
@@ -50,6 +62,12 @@ export const TRANSLATIONS = {
     sos: "मदत (SOS)",
   },
   hi: {
+    navIntro: "परिचय",
+    navIntracity: "इंट्रासिटी",
+    navIntercity: "इंटरसिटी",
+    navFares: "किराया कैप",
+    navSystem: "सिस्टम डिज़ाइन",
+    navProfile: "प्रोफ़ाइल",
     brandSubtitle: "24/7 पीयर-टू-पीयर • महाराष्ट्र और अंतरराज्यीय",
     offerSeat: "सीट दें",
     loginRegister: "लॉगिन / रजिस्टर",
