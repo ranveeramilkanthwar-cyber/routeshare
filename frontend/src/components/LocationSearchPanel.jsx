@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { MapPin, Search, SlidersHorizontal, Star } from "lucide-react";
+import { MapPin, Search, SlidersHorizontal, Star, Mic, Sparkles } from "lucide-react";
 import { MAHARASHTRA_PLACES } from "../data/maharashtraGeo";
+import { resolvePlaceFromText } from "../utils/mlInference";
 
 export default function LocationSearchPanel({
   t,
@@ -13,9 +14,12 @@ export default function LocationSearchPanel({
   onSelectDropoff,
   savedPrefs,
   onSavePref,
+  onNlCommand,
+  onVoiceInput,
 }) {
   const [pQuery, setPQuery] = useState(pickupLabel || "");
   const [dQuery, setDQuery] = useState(dropoffLabel || "");
+  const [aiQuery, setAiQuery] = useState("");
   const [activeField, setActiveField] = useState(null);
   const [remoteResults, setRemoteResults] = useState([]);
   const [showPrefs, setShowPrefs] = useState(false);
@@ -70,6 +74,37 @@ export default function LocationSearchPanel({
     setRemoteResults([]);
   };
 
+  const handleKeyDown = async (e, field) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const q = field === "pickup" ? pQuery : dQuery;
+    const local = resolvePlaceFromText(q);
+    if (local) {
+      handlePick(local);
+      return;
+    }
+    if (remoteResults.length > 0) {
+      handlePick(remoteResults[0]);
+      return;
+    }
+    if (q.trim().length >= 3) {
+      try {
+        const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=in&limit=1&q=${encodeURIComponent(
+          q + ", Maharashtra, India"
+        )}`;
+        const res = await fetch(url);
+        const data = await res.json();
+        if (data?.[0]) {
+          handlePick({
+            name: data[0].display_name.split(",").slice(0, 2).join(", "),
+            lat: Number(data[0].lat),
+            lng: Number(data[0].lon),
+          });
+        }
+      } catch {}
+    }
+  };
+
   const cardBg = isDark
     ? "bg-slate-900/60 border-slate-800/80 text-slate-100"
     : "bg-white/90 border-slate-200 text-slate-900";
@@ -90,6 +125,7 @@ export default function LocationSearchPanel({
               setActiveField("pickup");
               handleNominatimSearch(e.target.value);
             }}
+            onKeyDown={(e) => handleKeyDown(e, "pickup")}
             placeholder={t.pickupLabel || "Pickup (Village / Taluka / City)"}
             className="w-full bg-transparent text-xs sm:text-sm outline-none"
           />
@@ -105,6 +141,7 @@ export default function LocationSearchPanel({
               setActiveField("dropoff");
               handleNominatimSearch(e.target.value);
             }}
+            onKeyDown={(e) => handleKeyDown(e, "dropoff")}
             placeholder={t.dropoffLabel || "Where to? (City, Temple, Taluka...)"}
             className="w-full bg-transparent text-xs sm:text-sm outline-none"
           />
@@ -130,6 +167,31 @@ export default function LocationSearchPanel({
           </div>
         )}
       </div>
+
+      {/* Compact AI Natural-Language & Voice Ride Bar */}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (aiQuery.trim() && onNlCommand) onNlCommand(aiQuery.trim());
+        }}
+        className={`flex items-center gap-2 rounded-xl border px-3 py-1.5 ${inputBg}`}
+      >
+        <Sparkles className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+        <input
+          value={aiQuery}
+          onChange={(e) => setAiQuery(e.target.value)}
+          placeholder={t.nlPlaceholder || 'Ask AI: "Pune to Nashik, 1 bike seat"'}
+          className="w-full bg-transparent text-[11px] outline-none"
+        />
+        <button
+          type="button"
+          onClick={() => onVoiceInput && onVoiceInput((txt) => setAiQuery(txt))}
+          title="Voice Ride Input"
+          className="p-1 rounded-lg opacity-70 hover:opacity-100"
+        >
+          <Mic className="w-3.5 h-3.5" />
+        </button>
+      </form>
 
       {/* Minimal Collapsible Preferences & Corridor Radius */}
       <div className="flex items-center justify-between pt-1">
