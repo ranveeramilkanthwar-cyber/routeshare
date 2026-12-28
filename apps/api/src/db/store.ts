@@ -4,6 +4,8 @@ import crypto from "node:crypto";
 import { Pool } from "pg";
 import {
   calculateFareCap,
+  classifyTripType,
+  closestPointOnRoadPolyline,
   isNightHour,
   matchAndSliceRoadCorridor,
   type BookingStatus,
@@ -14,10 +16,13 @@ import {
   type RideBooking,
   type RideRecord,
   type SafetyEvent,
+  type TripType,
   type TrustReview,
   type UserPublic,
   type VehicleType,
 } from "@routeshare/shared";
+import { loadExpandedSeedDbSync } from "./seed/loader.js";
+import { fetchOsrmRoadDistanceTable } from "../services/osrm.js";
 
 export interface StoredUser extends UserPublic {
   passwordHash: string;
@@ -65,12 +70,30 @@ if (!USE_MOCK_DB && process.env.DATABASE_URL) {
   pool = new Pool({ connectionString: process.env.DATABASE_URL });
 }
 
+let cachedMock: MockDatabase | null = null;
+let cachedMockMtime = 0;
+
 function loadMock(): MockDatabase {
   try {
     if (fs.existsSync(MOCK_FILE)) {
-      return JSON.parse(fs.readFileSync(MOCK_FILE, "utf8")) as MockDatabase;
+      const mtime = fs.statSync(MOCK_FILE).mtimeMs;
+      if (cachedMock && mtime === cachedMockMtime) return cachedMock;
+      const parsed = JSON.parse(fs.readFileSync(MOCK_FILE, "utf8")) as MockDatabase;
+      if (parsed.rides && parsed.rides.length > 0) {
+        cachedMock = parsed;
+        cachedMockMtime = mtime;
+        return parsed;
+      }
     }
   } catch {}
+
+  // Zero-command cold boot: hydrate directly from compact seed dataset in apps/api/src/db/seed/data/
+  const seedExpanded = loadExpandedSeedDbSync();
+  if (seedExpanded) {
+    saveMock(seedExpanded);
+    return seedExpanded;
+  }
+
   return {
     users: [],
     kyc: [],
@@ -85,7 +108,13 @@ function loadMock(): MockDatabase {
 
 function saveMock(data: MockDatabase) {
   fs.mkdirSync(path.dirname(MOCK_FILE), { recursive: true });
-  fs.writeFileSync(MOCK_FILE, JSON.stringify(data, null, 2), "utf8");
+  fs.writeFileSync(MOCK_FILE, JSON.stringify(data), "utf8");
+  cachedMock = data;
+  try {
+    cachedMockMtime = fs.statSync(MOCK_FILE).mtimeMs;
+  } catch {
+    cachedMockMtime = Date.now();
+  }
 }
 
 function toPublicUser(u: StoredUser): UserPublic {
@@ -279,6 +308,7 @@ export const dbStore = {
   async createRide(input: {
     id?: string;
     driverId: string;
+    tripType?: TripType;
     vehicleType: VehicleType;
     vehicleModel?: string;
     originName: string;
@@ -296,6 +326,7 @@ export const dbStore = {
     notes?: string;
   }): Promise<RideRecord> {
     const id = input.id || crypto.randomUUID();
+    const tripType = classifyTripType(input.distanceKm, input.tripType);
     const cap = calculateFareCap(input.distanceKm, input.vehicleType, input.totalSeats);
     const enforcedPrice = input.isFree ? 0 : Math.min(cap.maxAllowedCapInr, Math.max(0, input.pricePerSeatInr));
     const nightFlag = isNightHour(input.departureTime);
@@ -304,11 +335,12 @@ export const dbStore = {
     if (pool) {
       const wktLine = `LINESTRING(${input.routePolyline.coordinates.map(([lng, lat]) => `${lng} ${lat}`).join(",")})`;
       await pool.query(
-        `INSERT INTO rides (id, driver_id, vehicle_type, origin_name, dest_name, origin_geom, dest_geom, route_polyline, distance_km, duration_min, departure_time, total_seats, available_seats, is_free, price_per_seat_inr, max_allowed_cap_inr, women_only, is_night_ride, notes)
-         VALUES ($1,$2,$3,$4,$5, ST_SetSRID(ST_MakePoint($6,$7),4326)::geography, ST_SetSRID(ST_MakePoint($8,$9),4326)::geography, ST_GeomFromText($10,4326), $11,$12,$13,$14,$14,$15,$16,$17,$18,$19,$20)`,
+        `INSERT INTO rides (id, driver_id, trip_type, vehicle_type, origin_name, dest_name, origin_geom, dest_geom, route_polyline, distance_km, duration_min, departure_time, total_seats, available_seats, is_free, price_per_seat_inr, max_allowed_cap_inr, women_only, is_night_ride, notes)
+         VALUES ($1,$2,$3,$4,$5,$6, ST_SetSRID(ST_MakePoint($7,$8),4326)::geography, ST_SetSRID(ST_MakePoint($9,$10),4326)::geography, ST_GeomFromText($11,4326), $12,$13,$14,$15,$15,$16,$17,$18,$19,$20,$21)`,
         [
           id,
           input.driverId,
+          tripType,
           input.vehicleType,
           input.originName,
           input.destName,
@@ -339,6 +371,7 @@ export const dbStore = {
       id,
       driverId: input.driverId,
       driver: driver ? toPublicUser(driver) : undefined,
+      tripType,
       vehicleType: input.vehicleType,
       vehicleModel: input.vehicleModel || kyc?.vehicleModel || (input.vehicleType === "bike" ? "2-Wheeler" : "Private Sedan"),
       vehicleNumberMasked: kyc?.vehicleNumber,
@@ -382,6 +415,7 @@ export const dbStore = {
         id: r.id,
         driverId: r.driver_id,
         driver: driver || undefined,
+        tripType: r.trip_type || classifyTripType(Number(r.distance_km)),
         vehicleType: r.vehicle_type,
         originName: r.origin_name,
         destName: r.dest_name,
@@ -410,6 +444,227 @@ export const dbStore = {
     return { ...r, driver: driver ? toPublicUser(driver) : r.driver };
   },
 
+  async queryRidesNearbyOrCorridor(filters: {
+    pickup?: LatLng;
+    dropoff?: LatLng;
+    radiusKm?: number;
+    corridorMeters?: number;
+    tripType?: "all" | "intracity" | "intercity";
+    vehicleType?: string;
+    freeOnly?: boolean;
+    womenOnly?: boolean;
+    verifiedOnly?: boolean;
+    nightSafe?: boolean;
+    destQuery?: string;
+    sort?: "nearest_road" | "earliest" | "lowest_fare" | "highest_trust";
+    page?: number;
+    limit?: number;
+  }): Promise<{
+    rides: MatchedRide[];
+    totalCount: number;
+    page: number;
+    limit: number;
+    hasMore: boolean;
+    countsByTripType: { all: number; intracity: number; intercity: number };
+  }> {
+    const radiusKm = Math.min(25, Math.max(0.5, filters.radiusKm ?? (filters.corridorMeters ? filters.corridorMeters / 1000 : 3)));
+    const radiusMeters = Math.round(radiusKm * 1000);
+    const corridorMeters = filters.corridorMeters ?? radiusMeters;
+    const anchor = filters.pickup;
+    let candidates: RideRecord[] = [];
+
+    if (pool && anchor && filters.dropoff) {
+      const { rows } = await pool.query(
+        `SELECT id FROM rides
+         WHERE status IN ('scheduled', 'active') AND available_seats > 0
+           AND ST_DWithin(route_polyline::geography, ST_SetSRID(ST_MakePoint($1,$2),4326)::geography, $5)
+           AND ST_DWithin(route_polyline::geography, ST_SetSRID(ST_MakePoint($3,$4),4326)::geography, $5)
+           AND ST_LineLocatePoint(route_polyline, ST_SetSRID(ST_MakePoint($1,$2),4326))
+             < ST_LineLocatePoint(route_polyline, ST_SetSRID(ST_MakePoint($3,$4),4326))`,
+        [anchor.lng, anchor.lat, filters.dropoff.lng, filters.dropoff.lat, corridorMeters]
+      );
+      const loaded = await Promise.all(rows.map((r) => this.getRideById(r.id)));
+      candidates = loaded.filter(Boolean) as RideRecord[];
+    } else if (pool && anchor) {
+      const { rows } = await pool.query(
+        `SELECT id FROM rides
+         WHERE status IN ('scheduled', 'active') AND available_seats > 0
+           AND ST_DWithin(route_polyline::geography, ST_SetSRID(ST_MakePoint($1,$2),4326)::geography, $3)`,
+        [anchor.lng, anchor.lat, radiusMeters]
+      );
+      const loaded = await Promise.all(rows.map((r) => this.getRideById(r.id)));
+      candidates = loaded.filter(Boolean) as RideRecord[];
+    } else if (pool) {
+      const { rows } = await pool.query(
+        `SELECT id FROM rides WHERE status IN ('scheduled', 'active') AND available_seats > 0 ORDER BY created_at DESC LIMIT 200`
+      );
+      const loaded = await Promise.all(rows.map((r) => this.getRideById(r.id)));
+      candidates = loaded.filter(Boolean) as RideRecord[];
+    } else {
+      const db = loadMock();
+      const userMap = new Map(db.users.map((u) => [u.id, toPublicUser(u)]));
+      candidates = db.rides
+        .filter((r) => (r.status === "active" || r.status === "scheduled") && r.availableSeats > 0)
+        .map((r) => ({
+          ...r,
+          tripType: r.tripType || classifyTripType(r.distanceKm),
+          driver: userMap.get(r.driverId) || r.driver,
+        }));
+    }
+
+    const destQ = filters.destQuery?.trim().toLowerCase();
+    const baseFiltered = candidates
+      .filter((r) => (filters.vehicleType && filters.vehicleType !== "all" ? r.vehicleType === filters.vehicleType : true))
+      .filter((r) => (filters.freeOnly ? r.isFree : true))
+      .filter((r) => (filters.womenOnly ? r.womenOnly : true))
+      .filter((r) => (filters.verifiedOnly ? r.driver?.kycStatus === "verified" : true))
+      .filter((r) => (filters.nightSafe ? r.isNightRide || r.driver?.kycStatus === "verified" : true))
+      .filter((r) =>
+        destQ
+          ? r.destName.toLowerCase().includes(destQ) ||
+            r.originName.toLowerCase().includes(destQ) ||
+            (r.notes || "").toLowerCase().includes(destQ)
+          : true
+      );
+
+    // Apply spherical ST_DWithin / corridor slice filter in JS parity with PostGIS
+    const spatiallyMatched: Array<{
+      ride: RideRecord;
+      matchPercent: number;
+      detourKm: number;
+      pickupWalkMeters: number;
+      dropoffWalkMeters: number;
+      sharedRouteRoadKm: number;
+      snappedPickup: LatLng;
+      snappedDropoff: LatLng;
+      sharedSegmentPolyline: GeoJsonLineString;
+      pickupDistMetersToLine: number;
+    }> = [];
+
+    for (const r of baseFiltered) {
+      if (anchor && filters.dropoff) {
+        const slice = matchAndSliceRoadCorridor(r.routePolyline, anchor, filters.dropoff, corridorMeters);
+        if (!slice.matched) continue;
+        spatiallyMatched.push({
+          ride: r,
+          matchPercent: slice.matchPercent,
+          detourKm: Number(((slice.pickupDistMeters + slice.dropoffDistMeters) / 1000).toFixed(2)),
+          pickupWalkMeters: slice.pickupDistMeters,
+          dropoffWalkMeters: slice.dropoffDistMeters,
+          sharedRouteRoadKm: slice.sharedRouteRoadKm || r.distanceKm,
+          snappedPickup: slice.snappedPickup,
+          snappedDropoff: slice.snappedDropoff,
+          sharedSegmentPolyline: slice.sharedSegmentPolyline,
+          pickupDistMetersToLine: slice.pickupDistMeters,
+        });
+      } else if (anchor) {
+        const snap = closestPointOnRoadPolyline(r.routePolyline, anchor);
+        if (snap.distMeters > radiusMeters) continue;
+        spatiallyMatched.push({
+          ride: r,
+          matchPercent: 100,
+          detourKm: Number((snap.distMeters / 1000).toFixed(2)),
+          pickupWalkMeters: snap.distMeters,
+          dropoffWalkMeters: 0,
+          sharedRouteRoadKm: r.distanceKm,
+          snappedPickup: snap.snapped,
+          snappedDropoff: r.dest,
+          sharedSegmentPolyline: r.routePolyline,
+          pickupDistMetersToLine: snap.distMeters,
+        });
+      } else {
+        spatiallyMatched.push({
+          ride: r,
+          matchPercent: 100,
+          detourKm: 0,
+          pickupWalkMeters: 0,
+          dropoffWalkMeters: 0,
+          sharedRouteRoadKm: r.distanceKm,
+          snappedPickup: r.origin,
+          snappedDropoff: r.dest,
+          sharedSegmentPolyline: r.routePolyline,
+          pickupDistMetersToLine: 0,
+        });
+      }
+    }
+
+    const countsByTripType = {
+      all: spatiallyMatched.length,
+      intracity: spatiallyMatched.filter((x) => x.ride.tripType === "intracity").length,
+      intercity: spatiallyMatched.filter((x) => x.ride.tripType === "intercity").length,
+    };
+
+    const tripFiltered =
+      filters.tripType && filters.tripType !== "all"
+        ? spatiallyMatched.filter((x) => x.ride.tripType === filters.tripType)
+        : spatiallyMatched;
+
+    // Fetch true OSRM road distances for every matched ride's snapped pickup point via /table/v1/driving
+    const roadTable = anchor
+      ? await fetchOsrmRoadDistanceTable(
+          anchor,
+          tripFiltered.map((x) => x.snappedPickup)
+        )
+      : tripFiltered.map(() => ({ roadKm: 0, estimated: false }));
+
+    const hydrated: MatchedRide[] = tripFiltered.map((item, idx) => {
+      const roadInfo = roadTable[idx];
+      return {
+        ...item.ride,
+        matchPercent: item.matchPercent,
+        detourKm: item.detourKm,
+        pickupWalkMeters: item.pickupWalkMeters,
+        dropoffWalkMeters: item.dropoffWalkMeters,
+        pickupRoadKm: roadInfo.roadKm,
+        pickupRoadEstimated: roadInfo.estimated,
+        sharedRouteRoadKm: item.sharedRouteRoadKm,
+        totalRouteRoadKm: item.ride.distanceKm,
+        pickupDistMetersToLine: item.pickupDistMetersToLine,
+        insideRadius: item.pickupDistMetersToLine <= radiusMeters,
+        snappedPickup: item.snappedPickup,
+        snappedDropoff: item.snappedDropoff,
+        sharedSegmentPolyline: item.sharedSegmentPolyline,
+      };
+    });
+
+    const sortMode = filters.sort || (anchor ? "nearest_road" : "earliest");
+    hydrated.sort((a, b) => {
+      if (sortMode === "lowest_fare") {
+        const fa = a.isFree ? 0 : a.pricePerSeatInr;
+        const fb = b.isFree ? 0 : b.pricePerSeatInr;
+        if (fa !== fb) return fa - fb;
+        return a.pickupRoadKm - b.pickupRoadKm;
+      }
+      if (sortMode === "highest_trust") {
+        const ta = a.driver?.trustScore ?? 4.9;
+        const tb = b.driver?.trustScore ?? 4.9;
+        if (tb !== ta) return tb - ta;
+        return a.pickupRoadKm - b.pickupRoadKm;
+      }
+      if (sortMode === "earliest") {
+        return new Date(a.departureTime).getTime() - new Date(b.departureTime).getTime();
+      }
+      // nearest_road default
+      if (a.pickupRoadKm !== b.pickupRoadKm) return a.pickupRoadKm - b.pickupRoadKm;
+      if (b.matchPercent !== a.matchPercent) return b.matchPercent - a.matchPercent;
+      return new Date(a.departureTime).getTime() - new Date(b.departureTime).getTime();
+    });
+
+    const page = Math.max(1, filters.page ?? 1);
+    const limit = Math.min(50, Math.max(1, filters.limit ?? 12));
+    const startIdx = (page - 1) * limit;
+    const paged = hydrated.slice(startIdx, startIdx + limit);
+
+    return {
+      rides: paged,
+      totalCount: hydrated.length,
+      page,
+      limit,
+      hasMore: startIdx + paged.length < hydrated.length,
+      countsByTripType,
+    };
+  },
+
   async matchRides(filters: {
     pickup?: LatLng;
     dropoff?: LatLng;
@@ -420,72 +675,12 @@ export const dbStore = {
     verifiedOnly?: boolean;
     nightSafe?: boolean;
   }): Promise<MatchedRide[]> {
-    const corridor = filters.corridorMeters ?? 3500;
-    let candidates: RideRecord[] = [];
-
-    if (pool && filters.pickup && filters.dropoff) {
-      const { rows } = await pool.query(
-        `SELECT id FROM rides
-         WHERE status = 'active' AND available_seats > 0
-           AND ST_DWithin(route_polyline::geography, ST_SetSRID(ST_MakePoint($1,$2),4326)::geography, $5)
-           AND ST_DWithin(route_polyline::geography, ST_SetSRID(ST_MakePoint($3,$4),4326)::geography, $5)
-           AND ST_LineLocatePoint(route_polyline, ST_SetSRID(ST_MakePoint($1,$2),4326))
-             < ST_LineLocatePoint(route_polyline, ST_SetSRID(ST_MakePoint($3,$4),4326))`,
-        [filters.pickup.lng, filters.pickup.lat, filters.dropoff.lng, filters.dropoff.lat, corridor]
-      );
-      const loaded = await Promise.all(rows.map((r) => this.getRideById(r.id)));
-      candidates = loaded.filter(Boolean) as RideRecord[];
-    } else if (pool) {
-      const { rows } = await pool.query(`SELECT id FROM rides WHERE status = 'active' AND available_seats > 0 ORDER BY created_at DESC LIMIT 30`);
-      const loaded = await Promise.all(rows.map((r) => this.getRideById(r.id)));
-      candidates = loaded.filter(Boolean) as RideRecord[];
-    } else {
-      const db = loadMock();
-      candidates = db.rides
-        .filter((r) => r.status === "active" && r.availableSeats > 0)
-        .map((r) => {
-          const driver = db.users.find((u) => u.id === r.driverId);
-          return { ...r, driver: driver ? toPublicUser(driver) : r.driver };
-        });
-    }
-
-    const filtered = candidates
-      .filter((r) => (filters.vehicleType && filters.vehicleType !== "all" ? r.vehicleType === filters.vehicleType : true))
-      .filter((r) => (filters.freeOnly ? r.isFree : true))
-      .filter((r) => (filters.womenOnly ? r.womenOnly : true))
-      .filter((r) => (filters.verifiedOnly ? r.driver?.kycStatus === "verified" : true))
-      .filter((r) => (filters.nightSafe ? r.isNightRide || r.driver?.kycStatus === "verified" : true));
-
-    const results: MatchedRide[] = [];
-    for (const r of filtered) {
-      if (filters.pickup && filters.dropoff) {
-        const slice = matchAndSliceRoadCorridor(r.routePolyline, filters.pickup, filters.dropoff, corridor);
-        if (!slice.matched) continue;
-        results.push({
-          ...r,
-          matchPercent: slice.matchPercent,
-          detourKm: Number(((slice.pickupDistMeters + slice.dropoffDistMeters) / 1000).toFixed(2)),
-          pickupWalkMeters: slice.pickupDistMeters,
-          dropoffWalkMeters: slice.dropoffDistMeters,
-          snappedPickup: slice.snappedPickup,
-          snappedDropoff: slice.snappedDropoff,
-          sharedSegmentPolyline: slice.sharedSegmentPolyline,
-        });
-      } else {
-        results.push({
-          ...r,
-          matchPercent: 100,
-          detourKm: 0,
-          pickupWalkMeters: 0,
-          dropoffWalkMeters: 0,
-          snappedPickup: r.origin,
-          snappedDropoff: r.dest,
-          sharedSegmentPolyline: r.routePolyline,
-        });
-      }
-    }
-
-    return results.sort((a, b) => b.matchPercent - a.matchPercent);
+    const res = await this.queryRidesNearbyOrCorridor({
+      ...filters,
+      limit: 50,
+      page: 1,
+    });
+    return res.rides;
   },
 
   async createBooking(input: {

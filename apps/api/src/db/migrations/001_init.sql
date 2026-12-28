@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS emergency_contacts (
 CREATE TABLE IF NOT EXISTS rides (
   id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
   driver_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  trip_type VARCHAR(16) NOT NULL DEFAULT 'intracity' CHECK (trip_type IN ('intracity', 'intercity')),
   vehicle_type VARCHAR(12) NOT NULL CHECK (vehicle_type IN ('car', 'bike')),
   origin_name VARCHAR(180) NOT NULL,
   dest_name VARCHAR(180) NOT NULL,
@@ -65,9 +66,12 @@ CREATE TABLE IF NOT EXISTS rides (
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
+ALTER TABLE rides ADD COLUMN IF NOT EXISTS trip_type VARCHAR(16) NOT NULL DEFAULT 'intracity';
 CREATE INDEX IF NOT EXISTS idx_rides_origin_gist ON rides USING GIST (origin_geom);
 CREATE INDEX IF NOT EXISTS idx_rides_dest_gist ON rides USING GIST (dest_geom);
 CREATE INDEX IF NOT EXISTS idx_rides_polyline_gist ON rides USING GIST (route_polyline);
+CREATE INDEX IF NOT EXISTS idx_rides_trip_type ON rides (trip_type);
+CREATE INDEX IF NOT EXISTS idx_rides_status ON rides (status);
 
 CREATE TABLE IF NOT EXISTS ride_bookings (
   id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),

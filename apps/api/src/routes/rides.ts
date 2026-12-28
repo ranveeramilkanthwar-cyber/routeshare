@@ -1,30 +1,64 @@
-import { Router } from "express";
-import { publishRideSchema } from "@routeshare/shared";
+import { Router, type Request, type Response } from "express";
+import { classifyTripType, publishRideSchema } from "@routeshare/shared";
 import { dbStore } from "../db/store.js";
 import { requireAuth, type AuthRequest } from "../middleware/auth.js";
 import { fetchStrictStreetRoute } from "../services/osrm.js";
 
 export const ridesRouter = Router();
 
-ridesRouter.get("/match", async (req, res) => {
+function parseNum(val: unknown): number | undefined {
+  if (val === undefined || val === "") return undefined;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+function parseTripType(val: unknown): "all" | "intracity" | "intercity" {
+  const s = String(val || "all").toLowerCase();
+  if (s === "intracity" || s === "intercity") return s;
+  return "all";
+}
+
+function parseSort(val: unknown): "nearest_road" | "earliest" | "lowest_fare" | "highest_trust" {
+  const s = String(val || "nearest_road");
+  if (s === "earliest" || s === "lowest_fare" || s === "highest_trust") return s;
+  return "nearest_road";
+}
+
+async function handleNearbyOrMatch(req: Request, res: Response) {
   const {
+    lat,
+    lng,
     pickupLat,
     pickupLng,
+    destLat,
+    destLng,
     dropoffLat,
     dropoffLng,
+    radiusKm,
     corridorMeters,
+    tripType,
     vehicleType,
     freeOnly,
     womenOnly,
     verifiedOnly,
     nightSafe,
+    destQuery,
+    q,
+    sort,
+    page,
+    limit,
   } = req.query;
 
-  const hasPickup = pickupLat !== undefined && pickupLng !== undefined;
-  const hasDropoff = dropoffLat !== undefined && dropoffLng !== undefined;
+  const pLat = parseNum(pickupLat ?? lat);
+  const pLng = parseNum(pickupLng ?? lng);
+  const dLat = parseNum(dropoffLat ?? destLat);
+  const dLng = parseNum(dropoffLng ?? destLng);
 
-  const pickup = hasPickup ? { lat: Number(pickupLat), lng: Number(pickupLng) } : undefined;
-  const dropoff = hasDropoff ? { lat: Number(dropoffLat), lng: Number(dropoffLng) } : undefined;
+  const pickup = pLat !== undefined && pLng !== undefined ? { lat: pLat, lng: pLng } : undefined;
+  const dropoff = dLat !== undefined && dLng !== undefined ? { lat: dLat, lng: dLng } : undefined;
+
+  const resolvedRadiusKm =
+    parseNum(radiusKm) ?? (parseNum(corridorMeters) ? Number(corridorMeters) / 1000 : 3);
 
   let passengerRoute = null;
   if (pickup && dropoff) {
@@ -39,19 +73,51 @@ ridesRouter.get("/match", async (req, res) => {
     }
   }
 
-  const rides = await dbStore.matchRides({
+  const result = await dbStore.queryRidesNearbyOrCorridor({
     pickup,
     dropoff,
-    corridorMeters: corridorMeters ? Number(corridorMeters) : 3500,
+    radiusKm: resolvedRadiusKm,
+    corridorMeters: parseNum(corridorMeters),
+    tripType: parseTripType(tripType),
     vehicleType: vehicleType ? String(vehicleType) : "all",
     freeOnly: freeOnly === "true",
     womenOnly: womenOnly === "true",
     verifiedOnly: verifiedOnly === "true",
     nightSafe: nightSafe === "true",
+    destQuery: (destQuery ?? q) ? String(destQuery ?? q) : undefined,
+    sort: parseSort(sort),
+    page: parseNum(page) ?? 1,
+    limit: parseNum(limit) ?? 12,
   });
 
-  res.json({ rides, passengerRoute });
-});
+  // Attach real OSRM street access path to the top highlighted ride so map draws zero straight lines
+  if (pickup && result.rides.length > 0 && result.rides[0].pickupRoadKm > 0.04) {
+    try {
+      const accessRoute = await fetchStrictStreetRoute({
+        origin: pickup,
+        destination: result.rides[0].snappedPickup,
+        profile: "driving",
+      });
+      result.rides[0].pickupAccessPolyline = accessRoute.polyline;
+      result.rides[0].walkingAccessPolyline = accessRoute.polyline;
+      result.rides[0].pickupRoadKm = accessRoute.distanceKm;
+      result.rides[0].pickupRoadEstimated = false;
+    } catch {
+      // Keep table distance / estimated flag
+    }
+  }
+
+  res.json({
+    ...result,
+    radiusKm: resolvedRadiusKm,
+    tripType: parseTripType(tripType),
+    passengerRoute,
+  });
+}
+
+// IMPORTANT: Register /nearby and /match BEFORE /:id
+ridesRouter.get("/nearby", handleNearbyOrMatch);
+ridesRouter.get("/match", handleNearbyOrMatch);
 
 ridesRouter.get("/:id", async (req, res) => {
   const ride = await dbStore.getRideById(String(req.params.id));
@@ -92,8 +158,10 @@ ridesRouter.post("/", requireAuth, async (req: AuthRequest, res) => {
       return;
     }
 
+    const tripType = classifyTripType(roadRoute.distanceKm, parsed.data.tripType);
     const ride = await dbStore.createRide({
       driverId: req.userId!,
+      tripType,
       vehicleType: parsed.data.vehicleType,
       vehicleModel: parsed.data.vehicleModel,
       originName: parsed.data.originName,
