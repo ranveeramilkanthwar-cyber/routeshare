@@ -18,11 +18,10 @@ import PublishRideModal from "./components/PublishRideModal";
 import ActiveRideSafety from "./components/ActiveRideSafety";
 import LocationSearchPanel from "./components/LocationSearchPanel";
 import IntroPage from "./pages/IntroPage";
-import FareCalculatorPage from "./pages/FareCalculatorPage";
-import SystemDesignPage from "./pages/SystemDesignPage";
 import ProfilePage from "./pages/ProfilePage";
 import { MAHARASHTRA_PLACES, MAHARASHTRA_SEED_RIDES } from "./data/maharashtraGeo";
 import { TRANSLATIONS } from "./i18n/translations";
+import { db } from "./utils/database";
 import {
   calculateMaxFuelCapInr,
   fetchOsrmRoute,
@@ -37,7 +36,7 @@ const DEFAULT_PREFS = [
   { label: "Village", short: "Baramati", name: "Baramati", lat: 18.1517, lng: 74.5768 },
 ];
 
-const VALID_PAGES = ["intro", "intracity", "intercity", "fares", "system", "profile"];
+const VALID_PAGES = ["intro", "intracity", "intercity", "profile"];
 
 export default function App() {
   const [activePage, setActivePage] = useState(() => {
@@ -70,26 +69,45 @@ export default function App() {
   const [rideHistory, setRideHistory] = useState([]);
   const [co2SavedKg, setCo2SavedKg] = useState(28.4);
 
-  const [user, setUser] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem("routeshare_user") || "null");
-    } catch {
-      return null;
-    }
-  });
+  const [user, setUser] = useState(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [publishModalOpen, setPublishModalOpen] = useState(false);
   const [pendingAction, setPendingAction] = useState(null);
   const [statusBanner, setStatusBanner] = useState("");
 
+  // Hydrate persistent IndexedDB state (user session, custom rides, bookings, preferences)
+  useEffect(() => {
+    async function hydrateFromDb() {
+      const [sessionUser, customRides, prefs] = await Promise.all([
+        db.getActiveSession(),
+        db.getCustomRides(),
+        db.getPreferences(DEFAULT_PREFS),
+      ]);
+      if (sessionUser) {
+        setUser(sessionUser);
+        const bookings = await db.getBookings(sessionUser.phone);
+        setRideHistory(bookings);
+      }
+      if (customRides.length > 0) {
+        setRides((prev) => {
+          const existingIds = new Set(prev.map((r) => r.id));
+          return [...customRides.filter((r) => !existingIds.has(r.id)), ...prev];
+        });
+      }
+      if (prefs) setSavedPrefs(prefs);
+    }
+    hydrateFromDb();
+  }, []);
+
   const navigate = (page) => {
-    setActivePage(page);
-    window.location.hash = page;
-    if (page === "intracity") {
+    const safePage = VALID_PAGES.includes(page) ? page : "intracity";
+    setActivePage(safePage);
+    window.location.hash = safePage;
+    if (safePage === "intracity") {
       setPickup({ lat: 18.5913, lng: 73.7389, name: "Hinjewadi Phase 2" });
       setDropoff({ lat: 18.5515, lng: 73.9498, name: "Kharadi EON IT Park" });
       setCenter({ name: "Shivajinagar, Pune", lat: 18.5308, lng: 73.8475 });
-    } else if (page === "intercity") {
+    } else if (safePage === "intercity") {
       setPickup({ lat: 18.5308, lng: 73.8475, name: "Shivajinagar, Pune" });
       setDropoff({ lat: 19.0653, lng: 72.8682, name: "Bandra Kurla Complex (BKC)" });
       setCenter({ name: "Lonavala", lat: 18.7546, lng: 73.4062 });
@@ -295,7 +313,7 @@ export default function App() {
     setPublishModalOpen(true);
   };
 
-  const handleBookRide = (ride) => {
+  const handleBookRide = async (ride) => {
     if (!user?.kycVerified) {
       setPendingAction({ type: "book", ride });
       setAuthModalOpen(true);
@@ -304,14 +322,16 @@ export default function App() {
     }
     setActiveRide(ride);
     setSelectedRide(ride);
+    await db.saveBooking(ride, user.phone);
     setRideHistory((prev) => [ride, ...prev]);
     setCo2SavedKg((prev) => prev + Number((ride.distanceKm * 0.14).toFixed(1)));
   };
 
-  const handleLogout = () => {
-    localStorage.removeItem("routeshare_user");
+  const handleLogout = async () => {
+    await db.clearSession();
     setUser(null);
     setActiveRide(null);
+    setRideHistory([]);
     setStatusBanner("Logged out. Please Login or Register to book or add rides.");
   };
 
@@ -349,10 +369,6 @@ export default function App() {
         />
       )}
 
-      {activePage === "fares" && <FareCalculatorPage isDark={isDark} />}
-
-      {activePage === "system" && <SystemDesignPage isDark={isDark} />}
-
       {activePage === "profile" && (
         <ProfilePage
           isDark={isDark}
@@ -367,8 +383,71 @@ export default function App() {
 
       {isRideFinderPage && (
         <main className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 p-4 max-w-[1440px] w-full mx-auto">
-          {/* Left Column: Mode Header, NL Search, Location Preferences, Filters & Matched Rides */}
-          <section className="lg:col-span-5 flex flex-col gap-3">
+          {/* Map Column: Rendered first on mobile/tablet so map is immediately visible on any device */}
+          <section className="order-1 lg:order-2 lg:col-span-7 flex flex-col gap-2">
+            <div className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3 py-2 ${cardClass}`}>
+              <div className="flex items-center gap-2 text-xs">
+                <MapPin className="w-4 h-4 text-emerald-500" />
+                <span>
+                  {t.tapMapHint}:{" "}
+                  <strong className="uppercase text-emerald-500">{clickMode}</strong>
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={center.name || ""}
+                  onChange={(e) => {
+                    const p = MAHARASHTRA_PLACES.find((x) => x.name === e.target.value);
+                    if (p) {
+                      const nextCenter = { name: p.name, lat: p.lat, lng: p.lng };
+                      setCenter(nextCenter);
+                      setPickup(nextCenter);
+                      setSelectedRide(null);
+                      setStatusBanner(`Map & Pickup synced to ${p.name} (${p.district}).`);
+                    }
+                  }}
+                  className={`rounded-xl border px-2.5 py-1.5 text-xs outline-none ${isDark ? "border-slate-700 bg-slate-950 text-white" : "border-slate-300 bg-slate-50 text-slate-900"}`}
+                >
+                  {MAHARASHTRA_PLACES.map((c) => (
+                    <option key={`${c.name}-${c.district}`} value={c.name}>
+                      {c.name} ({c.district})
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  onClick={handleUseMyLocation}
+                  className="flex items-center gap-1 rounded-xl bg-sky-500/15 border border-sky-500/40 px-3 py-1.5 text-xs font-semibold text-sky-400 hover:bg-sky-500/25"
+                >
+                  <LocateFixed className="w-3.5 h-3.5" /> {t.useMyLocation}
+                </button>
+
+                {liveGps && (
+                  <span className="flex items-center gap-1 rounded-xl bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-400">
+                    <Navigation className="w-3 h-3" /> Live GPS
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className={`rounded-2xl border overflow-hidden ${cardClass}`}>
+              <LeafletMap
+                center={center}
+                userLocation={userLocation}
+                pickup={pickup}
+                dropoff={dropoff}
+                userRoutePolyline={userRoute?.polyline}
+                selectedRide={selectedRide}
+                liveGps={liveGps}
+                theme={theme}
+                onMapClick={handleMapClick}
+              />
+            </div>
+          </section>
+
+          {/* Controls & Ride List Column */}
+          <section className="order-2 lg:order-1 lg:col-span-5 flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 {activePage === "intracity" ? (
@@ -429,10 +508,10 @@ export default function App() {
               }}
               onSelectDropoff={(d) => setDropoff(d)}
               savedPrefs={savedPrefs}
-              onSavePref={(name) => {
+              onSavePref={async (name) => {
                 if (!name) return;
-                setSavedPrefs((prev) => [
-                  ...prev.slice(0, 3),
+                const next = [
+                  ...savedPrefs.slice(0, 3),
                   {
                     label: "Saved",
                     short: name.split(",")[0].slice(0, 10),
@@ -440,7 +519,9 @@ export default function App() {
                     lat: dropoff.lat,
                     lng: dropoff.lng,
                   },
-                ]);
+                ];
+                setSavedPrefs(next);
+                await db.savePreferences(next);
               }}
             />
 
@@ -572,69 +653,6 @@ export default function App() {
               ))}
             </div>
           </section>
-
-          {/* Right Column: Interactive Maharashtra & Interstate Leaflet Map */}
-          <section className="lg:col-span-7 flex flex-col gap-2 min-h-[460px] lg:min-h-[680px]">
-            <div className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3 py-2 ${cardClass}`}>
-              <div className="flex items-center gap-2 text-xs">
-                <MapPin className="w-4 h-4 text-emerald-500" />
-                <span>
-                  {t.tapMapHint}:{" "}
-                  <strong className="uppercase text-emerald-500">{clickMode}</strong>
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  value={center.name || ""}
-                  onChange={(e) => {
-                    const p = MAHARASHTRA_PLACES.find((x) => x.name === e.target.value);
-                    if (p) {
-                      const nextCenter = { name: p.name, lat: p.lat, lng: p.lng };
-                      setCenter(nextCenter);
-                      setPickup(nextCenter);
-                      setSelectedRide(null);
-                      setStatusBanner(`Map & Pickup synced to ${p.name} (${p.district}).`);
-                    }
-                  }}
-                  className={`rounded-xl border px-2.5 py-1.5 text-xs outline-none ${isDark ? "border-slate-700 bg-slate-950 text-white" : "border-slate-300 bg-slate-50 text-slate-900"}`}
-                >
-                  {MAHARASHTRA_PLACES.map((c) => (
-                    <option key={`${c.name}-${c.district}`} value={c.name}>
-                      {c.name} ({c.district})
-                    </option>
-                  ))}
-                </select>
-
-                <button
-                  onClick={handleUseMyLocation}
-                  className="flex items-center gap-1 rounded-xl bg-sky-500/15 border border-sky-500/40 px-3 py-1.5 text-xs font-semibold text-sky-400 hover:bg-sky-500/25"
-                >
-                  <LocateFixed className="w-3.5 h-3.5" /> {t.useMyLocation}
-                </button>
-
-                {liveGps && (
-                  <span className="flex items-center gap-1 rounded-xl bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-400">
-                    <Navigation className="w-3 h-3" /> Live GPS
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div className={`flex-1 rounded-2xl border overflow-hidden min-h-[420px] ${cardClass}`}>
-              <LeafletMap
-                center={center}
-                userLocation={userLocation}
-                pickup={pickup}
-                dropoff={dropoff}
-                userRoutePolyline={userRoute?.polyline}
-                selectedRide={selectedRide}
-                liveGps={liveGps}
-                theme={theme}
-                onMapClick={handleMapClick}
-              />
-            </div>
-          </section>
         </main>
       )}
 
@@ -645,12 +663,15 @@ export default function App() {
           setPendingAction(null);
         }}
         user={user}
-        onAuthenticated={(u) => {
+        onAuthenticated={async (u) => {
           setUser(u);
+          const bookings = await db.getBookings(u.phone);
+          setRideHistory(bookings);
           setStatusBanner(`Verified as ${u.name} (${u.docType} + Live Selfie).`);
           if (pendingAction?.type === "publish") {
             setPublishModalOpen(true);
           } else if (pendingAction?.type === "book" && pendingAction.ride) {
+            await db.saveBooking(pendingAction.ride, u.phone);
             setActiveRide(pendingAction.ride);
             setSelectedRide(pendingAction.ride);
             setRideHistory((prev) => [pendingAction.ride, ...prev]);
@@ -663,11 +684,12 @@ export default function App() {
         open={publishModalOpen}
         onClose={() => setPublishModalOpen(false)}
         user={user}
-        onPublish={(newRide) => {
+        onPublish={async (newRide) => {
+          await db.saveRide(newRide);
           setRides((prev) => [newRide, ...prev]);
           setSelectedRide(newRide);
           setRideHistory((prev) => [newRide, ...prev]);
-          setStatusBanner("Route published live across Maharashtra!");
+          setStatusBanner("Route published & saved to database!");
         }}
       />
     </div>
