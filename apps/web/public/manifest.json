@@ -1,0 +1,9 @@
+{
+  "name": "RouteShare 24/7",
+  "short_name": "RouteShare",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAFAF8",
+  "theme_color": "#0F766E",
+  "description": "24/7 Peer-to-Peer Intracity & Intercity Carpooling and Bikepooling"
+}
