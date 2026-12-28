@@ -17,7 +17,7 @@ import ActiveRideSafety from "./components/ActiveRideSafety";
 import LocationSearchPanel from "./components/LocationSearchPanel";
 import IntroPage from "./pages/IntroPage";
 import ProfilePage from "./pages/ProfilePage";
-import { MAHARASHTRA_PLACES, MAHARASHTRA_SEED_RIDES, TEMPLE_SHORTCUTS } from "./data/maharashtraGeo";
+import { MAHARASHTRA_PLACES, MAHARASHTRA_SEED_RIDES } from "./data/maharashtraGeo";
 import { TRANSLATIONS } from "./i18n/translations";
 import { db } from "./utils/database";
 import { fetchOsrmRoute, haversineMeters, matchPassengerToPolyline } from "./utils/spatial";
@@ -324,9 +324,8 @@ export default function App() {
 
     return sourceList
       .filter((r) => {
-        if (r.isDynamic) return true;
-        if (activePage === "intracity") return r.distanceKm <= 50;
-        if (activePage === "intercity") return r.distanceKm > 35;
+        if (activePage === "intracity") return r.distanceKm <= 60;
+        if (activePage === "intercity") return r.distanceKm > 25;
         return true;
       })
       .filter((r) => (vehicleFilter === "all" ? true : r.vehicleType === vehicleFilter))
@@ -590,8 +589,7 @@ export default function App() {
                 }}
               />
 
-              {showFilters && (
-                <div className="space-y-3">
+                {showFilters && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     {[
                       { id: "all", label: t.allRides },
@@ -634,26 +632,7 @@ export default function App() {
                       {t.freeRides}
                     </button>
                   </div>
-
-                  <div className="flex gap-2 overflow-x-auto snap-x snap-mandatory pb-1.5 no-scrollbar">
-                    {TEMPLE_SHORTCUTS.map((tpl) => (
-                      <button
-                        key={tpl.label}
-                        type="button"
-                        onClick={() => {
-                          const dest = { name: tpl.name, lat: tpl.lat, lng: tpl.lng };
-                          setDropoff(dest);
-                          setCenter(dest);
-                        }}
-                        className={`min-w-[140px] snap-start rounded-2xl border p-2.5 text-left transition hover:border-amber-500/60 ${cardClass}`}
-                      >
-                        <div className="text-xs font-bold text-amber-500 truncate">🛕 {tpl.label}</div>
-                        <div className="text-[10px] opacity-65 truncate mt-0.5">{tpl.name}</div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
+                )}
 
               {statusBanner && (
                 <div className="rounded-xl bg-sky-500/10 border border-sky-500/25 px-3.5 py-2 text-xs text-sky-400">
