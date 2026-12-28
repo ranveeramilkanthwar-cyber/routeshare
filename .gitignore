@@ -1,3 +1,4 @@
+ml/datasets/routeshare_10m_rides.csv
 node_modules/
 dist/
 .env
