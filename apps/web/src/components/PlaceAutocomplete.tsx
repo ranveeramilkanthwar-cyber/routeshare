@@ -1,23 +1,25 @@
 "use client";
 import { useEffect, useState } from "react";
-import { LocateFixed, MapPin, Search } from "lucide-react";
+import { LocateFixed, MapPin, Search, X } from "lucide-react";
 import type { LatLng } from "@routeshare/shared";
 import { api } from "@/lib/api";
 
 const QUICK_PLACES = [
+  { name: "Shivajinagar / Pune Center", lat: 18.5204, lng: 73.8567 },
   { name: "Hinjewadi Phase 2, Pune", lat: 18.5913, lng: 73.7389 },
   { name: "Kharadi EON IT Park, Pune", lat: 18.5515, lng: 73.9498 },
-  { name: "Shivajinagar, Pune", lat: 18.5308, lng: 73.8475 },
+  { name: "Swargate Bus Stand, Pune", lat: 18.5018, lng: 73.8636 },
   { name: "Baner Balewadi, Pune", lat: 18.559, lng: 73.7868 },
   { name: "Viman Nagar, Pune", lat: 18.5679, lng: 73.9143 },
+  { name: "Kothrud Bus Stand, Pune", lat: 18.5074, lng: 73.8077 },
   { name: "Andheri West, Mumbai", lat: 19.1363, lng: 72.8277 },
-  { name: "Bandra Kurla Complex (BKC), Mumbai", lat: 19.0653, lng: 72.8682 },
+  { name: "Dadar East TT, Mumbai", lat: 19.0178, lng: 72.8478 },
   { name: "Panvel, Navi Mumbai", lat: 18.9894, lng: 73.1175 },
-  { name: "Nashik Road, Nashik", lat: 19.9571, lng: 73.8407 },
-  { name: "Sitabuldi, Nagpur", lat: 21.1458, lng: 79.0882 },
+  { name: "Nashik CBS, Nashik", lat: 19.9975, lng: 73.7898 },
+  { name: "Satara Bus Stand", lat: 17.6805, lng: 74.0183 },
 ];
 
-interface PlaceOption extends LatLng {
+export interface PlaceOption extends LatLng {
   name: string;
 }
 
@@ -27,7 +29,10 @@ interface Props {
   value: string;
   icon?: "pickup" | "dropoff";
   allowGps?: boolean;
+  clearable?: boolean;
   onSelect: (place: PlaceOption) => void;
+  onClear?: () => void;
+  onGpsError?: (msg: string) => void;
 }
 
 export default function PlaceAutocomplete({
@@ -36,7 +41,10 @@ export default function PlaceAutocomplete({
   value,
   icon = "pickup",
   allowGps = false,
+  clearable = false,
   onSelect,
+  onClear,
+  onGpsError,
 }: Props) {
   const [query, setQuery] = useState(value);
   const [open, setOpen] = useState(false);
@@ -47,12 +55,15 @@ export default function PlaceAutocomplete({
   }, [value]);
 
   const localMatches = query.trim()
-    ? QUICK_PLACES.filter((p) => p.name.toLowerCase().includes(query.toLowerCase())).slice(0, 4)
-    : QUICK_PLACES.slice(0, 4);
+    ? QUICK_PLACES.filter((p) => p.name.toLowerCase().includes(query.toLowerCase())).slice(0, 5)
+    : QUICK_PLACES.slice(0, 5);
 
   const handleChange = async (val: string) => {
     setQuery(val);
     setOpen(true);
+    if (!val.trim() && onClear) {
+      onClear();
+    }
     if (val.trim().length >= 3) {
       try {
         const res = await api.geo.search(val);
@@ -66,15 +77,24 @@ export default function PlaceAutocomplete({
   };
 
   const handleGps = () => {
-    if (!navigator.geolocation) return;
+    if (!navigator.geolocation) {
+      onGpsError?.("Geolocation unavailable — using Pune City Center");
+      return;
+    }
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        const loc = { name: "My Live GPS Location", lat: pos.coords.latitude, lng: pos.coords.longitude };
+        const loc = {
+          name: "My Current GPS Location",
+          lat: Number(pos.coords.latitude.toFixed(5)),
+          lng: Number(pos.coords.longitude.toFixed(5)),
+        };
         setQuery(loc.name);
         onSelect(loc);
         setOpen(false);
       },
-      () => {},
+      () => {
+        onGpsError?.("Location permission denied — defaulted to Shivajinagar / Pune Center");
+      },
       { enableHighAccuracy: true, timeout: 5000 }
     );
   };
@@ -84,7 +104,7 @@ export default function PlaceAutocomplete({
   return (
     <div className="relative">
       <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">{label}</label>
-      <div className="flex items-center gap-2 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-canvas)] px-3 py-2.5 focus-within:border-[#0F766E]">
+      <div className="flex items-center gap-2 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-canvas)] px-3 py-2 focus-within:border-[#0F766E]">
         {icon === "pickup" ? (
           <MapPin className="w-4 h-4 text-[#0F766E] shrink-0" />
         ) : (
@@ -98,6 +118,20 @@ export default function PlaceAutocomplete({
           placeholder={placeholder}
           className="w-full bg-transparent text-xs sm:text-sm outline-none"
         />
+        {clearable && query && (
+          <button
+            type="button"
+            onClick={() => {
+              setQuery("");
+              setRemote([]);
+              onClear?.();
+            }}
+            title="Clear destination"
+            className="text-[var(--text-muted)] hover:text-[var(--text-main)] p-1 rounded-lg"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        )}
         {allowGps && (
           <button
             type="button"

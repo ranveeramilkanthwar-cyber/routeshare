@@ -25,6 +25,7 @@ export default function PublishRidePage() {
     lat: 18.5913,
     lng: 73.7389,
   });
+  const [tripTypeMode, setTripTypeMode] = useState<"auto" | "intracity" | "intercity">("auto");
   const [vehicleType, setVehicleType] = useState<"car" | "bike">("car");
   const [vehicleModel, setVehicleModel] = useState("Tata Nexon EV");
   const [totalSeats, setTotalSeats] = useState(2);
@@ -61,6 +62,13 @@ export default function PublishRidePage() {
   const savingsPct = Math.round((1 - (isFree ? 0 : pricePerSeatInr) / Math.max(1, commercial)) * 100);
   const nightBadge = isNightHour(departureTime);
 
+  const resolvedTripType =
+    tripTypeMode === "auto"
+      ? (roadRoute?.distanceKm ?? 0) >= 35
+        ? "intercity"
+        : "intracity"
+      : tripTypeMode;
+
   const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) {
@@ -71,6 +79,7 @@ export default function PublishRidePage() {
     setSubmitting(true);
     try {
       const res = await api.rides.publish({
+        tripType: resolvedTripType,
         vehicleType,
         vehicleModel,
         originName: origin.name,
@@ -110,6 +119,29 @@ export default function PublishRidePage() {
 
         <PlaceAutocomplete label="Origin" placeholder="Start point" value={origin.name} icon="pickup" allowGps onSelect={setOrigin} />
         <PlaceAutocomplete label="Destination" placeholder="End point" value={dest.name} icon="dropoff" onSelect={setDest} />
+
+        <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-canvas)] p-1">
+          {(
+            [
+              { id: "auto", label: `Auto (${(roadRoute?.distanceKm ?? 0) >= 35 ? "Intercity" : "Intracity"})` },
+              { id: "intracity", label: "Intracity" },
+              { id: "intercity", label: "Intercity" },
+            ] as const
+          ).map((mode) => (
+            <button
+              key={mode.id}
+              type="button"
+              onClick={() => setTripTypeMode(mode.id)}
+              className={`rounded-lg py-1.5 text-[11px] font-bold transition ${
+                tripTypeMode === mode.id
+                  ? "bg-[#0F766E] text-white"
+                  : "text-[var(--text-muted)] hover:text-[var(--text-main)]"
+              }`}
+            >
+              {mode.label}
+            </button>
+          ))}
+        </div>
 
         <div className="grid grid-cols-2 gap-2">
           <button

@@ -5,12 +5,25 @@ import type {
   RideRecord,
   SafetyEvent,
   StreetRouteResult,
+  TripType,
   TrustReview,
   UserPublic,
 } from "@routeshare/shared";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4001";
 export const SOCKET_URL = process.env.NEXT_PUBLIC_SOCKET_URL || "http://localhost:4001";
+
+export interface RideDiscoveryResponse {
+  rides: MatchedRide[];
+  totalCount: number;
+  page: number;
+  limit: number;
+  hasMore: boolean;
+  radiusKm: number;
+  tripType: "all" | TripType;
+  countsByTripType: { all: number; intracity: number; intercity: number };
+  passengerRoute: StreetRouteResult | null;
+}
 
 function getToken(): string | null {
   if (typeof window === "undefined") return null;
@@ -61,12 +74,19 @@ export const api = {
     }) => request<StreetRouteResult>("/api/geo/route", { method: "POST", body: JSON.stringify(body) }),
   },
   rides: {
+    nearby: (params: Record<string, string | number | boolean | undefined>) => {
+      const qs = new URLSearchParams();
+      for (const [k, v] of Object.entries(params)) {
+        if (v !== undefined && v !== "") qs.set(k, String(v));
+      }
+      return request<RideDiscoveryResponse>(`/api/rides/nearby?${qs.toString()}`);
+    },
     match: (params: Record<string, string | number | boolean | undefined>) => {
       const qs = new URLSearchParams();
       for (const [k, v] of Object.entries(params)) {
         if (v !== undefined && v !== "") qs.set(k, String(v));
       }
-      return request<{ rides: MatchedRide[]; passengerRoute: StreetRouteResult | null }>(`/api/rides/match?${qs.toString()}`);
+      return request<RideDiscoveryResponse>(`/api/rides/match?${qs.toString()}`);
     },
     getById: (id: string) =>
       request<{ ride: RideRecord; messages: Array<{ id: string; senderId: string; senderName: string; body: string; createdAt: string }>; safetyEvents: SafetyEvent[] }>(`/api/rides/${id}`),

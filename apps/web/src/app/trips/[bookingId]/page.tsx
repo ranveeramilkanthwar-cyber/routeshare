@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
 import { io, type Socket } from "socket.io-client";
 import { Copy, MessageSquare, Navigation, Play, Send, ShieldAlert, Star } from "lucide-react";
-import type { LatLng, RideBooking, SafetyEvent } from "@routeshare/shared";
+import { matchAndSliceRoadCorridor, type LatLng, type RideBooking, type SafetyEvent } from "@routeshare/shared";
 import { api, SOCKET_URL } from "@/lib/api";
 import { useAppStore } from "@/store/useAppStore";
 import PinOtpPad from "@/components/PinOtpPad";
@@ -155,12 +155,27 @@ export default function LiveTripCockpitPage() {
     <div className="max-w-7xl mx-auto px-4 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 relative">
       <div className="lg:col-span-5 space-y-4">
         <div className="rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-card)] p-4 space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <div>
-              <div className="text-[11px] font-bold uppercase text-[#0F766E]">Live Trip Cockpit</div>
+              <div className="flex items-center gap-2 text-[11px] font-bold uppercase text-[#0F766E]">
+                <span>Live Trip Cockpit</span>
+                {booking.ride?.tripType && (
+                  <span className="rounded-full bg-[#0F766E]/12 px-2 py-0.5 text-[10px] capitalize">
+                    {booking.ride.tripType}
+                  </span>
+                )}
+              </div>
               <h1 className="text-sm font-extrabold">{booking.pickupName} → {booking.dropoffName}</h1>
+              {booking.ride && (
+                <div className="text-[11px] text-[var(--text-muted)] tabular-nums mt-0.5">
+                  OSRM Route: {booking.ride.distanceKm.toFixed(1)} km total • Shared segment:{" "}
+                  {matchAndSliceRoadCorridor(booking.ride.routePolyline, booking.pickup, booking.dropoff, 10000).sharedRouteRoadKm ||
+                    booking.ride.distanceKm}{" "}
+                  km
+                </div>
+              )}
             </div>
-            <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${anomalyStatus === "normal" ? "bg-[#DCFCE7] text-[#16A34A]" : "bg-[#DC2626]/15 text-[#DC2626]"}`}>
+            <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold shrink-0 ${anomalyStatus === "normal" ? "bg-[#DCFCE7] text-[#16A34A]" : "bg-[#DC2626]/15 text-[#DC2626]"}`}>
               {anomalyStatus === "normal" ? "On Road • Normal" : `Deviation (+${deviationM}m)`}
             </span>
           </div>
