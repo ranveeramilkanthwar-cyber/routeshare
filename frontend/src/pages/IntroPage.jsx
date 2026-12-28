@@ -129,11 +129,10 @@ export default function IntroPage({ t, isDark, onNavigate, onOpenAuth, onOpenPub
         <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-2 no-scrollbar">
           {[
             { title: "Pune ↔ Mumbai Expressway", tag: "Intercity • 148 km", page: "intercity" },
-            { title: "Pune ↔ Shirdi Sai Baba Temple", tag: "Temple • 186 km", page: "intercity" },
-            { title: "Nashik ↔ Trimbakeshwar Jyotirlinga", tag: "Temple • 34 km", page: "intracity" },
             { title: "Chh. Sambhajinagar ↔ Nagpur", tag: "Samruddhi • 468 km", page: "intercity" },
             { title: "Hinjewadi ↔ Kharadi IT Park", tag: "Pune Intracity • 24 km", page: "intracity" },
             { title: "Andheri West ↔ BKC Mumbai", tag: "Mumbai • 11 km", page: "intracity" },
+            { title: "Nashik Road ↔ Igatpuri", tag: "Taluka Corridor • 44 km", page: "intracity" },
             { title: "Kolhapur ↔ Panaji, Goa", tag: "Interstate • 205 km", page: "intercity" },
           ].map((c) => (
             <button
