@@ -133,35 +133,36 @@ export default function IntroPage({ isDark, onNavigate, onOpenAuth, onOpenPublis
         </div>
       </section>
 
-      {/* Quick Corridor Shortcuts */}
-      <section className={`rounded-2xl border p-6 ${card}`}>
+      {/* Quick Corridor Shortcuts — Horizontal Scrolling Cards */}
+      <section className={`rounded-2xl border p-6 backdrop-blur-md ${card}`}>
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <div>
-            <h2 className="text-base font-bold">Popular Maharashtra & Interstate Corridors</h2>
-            <p className="text-xs opacity-65">Jump directly into live Leaflet map matching</p>
+            <h2 className="text-base font-bold">Popular Maharashtra, Temple & Interstate Corridors</h2>
+            <p className="text-xs opacity-65">Swipe horizontally to explore live corridors</p>
           </div>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+        <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-2 no-scrollbar">
           {[
             { title: "Pune ↔ Mumbai Expressway", tag: "Intercity • 148 km", page: "intercity" },
-            { title: "Chh. Sambhajinagar ↔ Nagpur (Samruddhi)", tag: "Expressway • 468 km", page: "intercity" },
-            { title: "Hinjewadi Phase 2 ↔ Kharadi IT Park", tag: "Pune Intracity • 24 km", page: "intracity" },
-            { title: "Andheri West ↔ BKC Mumbai", tag: "Mumbai Intracity • 11 km", page: "intracity" },
-            { title: "Nashik Road ↔ Igatpuri", tag: "Village–Taluka • 44 km", page: "intracity" },
+            { title: "Pune ↔ Shirdi Sai Baba Temple", tag: "Temple • 186 km", page: "intercity" },
+            { title: "Nashik ↔ Trimbakeshwar Jyotirlinga", tag: "Temple • 34 km", page: "intracity" },
+            { title: "Chh. Sambhajinagar ↔ Nagpur", tag: "Samruddhi • 468 km", page: "intercity" },
+            { title: "Hinjewadi ↔ Kharadi IT Park", tag: "Pune Intracity • 24 km", page: "intracity" },
+            { title: "Andheri West ↔ BKC Mumbai", tag: "Mumbai • 11 km", page: "intracity" },
             { title: "Kolhapur ↔ Panaji, Goa", tag: "Interstate • 205 km", page: "intercity" },
           ].map((c) => (
             <button
               key={c.title}
               onClick={() => onNavigate(c.page)}
-              className={`flex items-center justify-between rounded-xl border p-3 text-left hover:border-emerald-500/60 transition ${
-                isDark ? "border-slate-800 bg-slate-950/70" : "border-slate-200 bg-slate-50"
+              className={`min-w-[240px] snap-start flex items-center justify-between rounded-2xl border p-3.5 text-left hover:border-emerald-500/60 hover:-translate-y-0.5 transition ${
+                isDark ? "border-slate-800 bg-slate-950/75" : "border-slate-200 bg-slate-50"
               }`}
             >
               <div>
-                <div className="font-semibold">{c.title}</div>
-                <div className="text-[11px] opacity-65">{c.tag}</div>
+                <div className="text-xs font-bold">{c.title}</div>
+                <div className="text-[11px] opacity-65 mt-0.5">{c.tag}</div>
               </div>
-              <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 ml-2" />
             </button>
           ))}
         </div>
