@@ -1,10 +1,12 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 
 /**
- * Cross-device Interactive Leaflet Map
- * Uses bundled Leaflet + CSS directly via Vite so it works reliably on every mobile, tablet, and desktop browser.
+ * Bulletproof Cross-Device Interactive Leaflet Map
+ * - Uses official OpenStreetMap tiles (with automatic Carto fallback on tileerror)
+ * - Uses CSS dark-tile filter for Dark Mode so tiles never depend on a blocked dark CDN
+ * - Enforces explicit non-zero height & ResizeObserver invalidateSize()
  */
 export default function LeafletMap({
   center,
@@ -22,6 +24,7 @@ export default function LeafletMap({
   const tileRef = useRef(null);
   const layersRef = useRef(null);
   const onMapClickRef = useRef(onMapClick);
+  const [tileStatus, setTileStatus] = useState("osm");
 
   useEffect(() => {
     onMapClickRef.current = onMapClick;
@@ -30,27 +33,45 @@ export default function LeafletMap({
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
+    const initLat = center?.lat ?? 19.076;
+    const initLng = center?.lng ?? 74.5;
+
     const map = L.map(containerRef.current, {
-      center: [center.lat, center.lng],
-      zoom: 11,
+      center: [initLat, initLng],
+      zoom: pickup || dropoff ? 11 : 7,
       zoomControl: false,
     });
 
-    const tileUrl =
-      theme === "dark"
-        ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-        : "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
-
-    const tile = L.tileLayer(tileUrl, {
+    const osmTile = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: "&copy; OpenStreetMap contributors",
       maxZoom: 19,
-    }).addTo(map);
+    });
+
+    let switchedToFallback = false;
+    osmTile.on("tileerror", () => {
+      if (switchedToFallback) return;
+      switchedToFallback = true;
+      setTileStatus("fallback");
+      try {
+        map.removeLayer(osmTile);
+        const fallbackTile = L.tileLayer(
+          "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
+          {
+            attribution: "&copy; OpenStreetMap &copy; CARTO",
+            maxZoom: 19,
+          }
+        ).addTo(map);
+        tileRef.current = fallbackTile;
+      } catch {}
+    });
+
+    osmTile.addTo(map);
+    tileRef.current = osmTile;
 
     L.control.zoom({ position: "bottomright" }).addTo(map);
 
     const layerGroup = L.layerGroup().addTo(map);
     mapRef.current = map;
-    tileRef.current = tile;
     layersRef.current = layerGroup;
 
     map.on("click", (e) => {
@@ -65,13 +86,21 @@ export default function LeafletMap({
       } catch {}
     });
     ro.observe(containerRef.current);
-    setTimeout(() => {
+
+    const t1 = setTimeout(() => {
       try {
         map.invalidateSize();
       } catch {}
     }, 150);
+    const t2 = setTimeout(() => {
+      try {
+        map.invalidateSize();
+      } catch {}
+    }, 600);
 
     return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
       ro.disconnect();
       map.remove();
       mapRef.current = null;
@@ -84,27 +113,9 @@ export default function LeafletMap({
     const map = mapRef.current;
     if (!map || !center) return;
     try {
-      map.setView([center.lat, center.lng], 12);
+      map.setView([center.lat, center.lng], pickup || dropoff ? 12 : 7);
     } catch {}
   }, [center]);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-    if (tileRef.current) {
-      try {
-        map.removeLayer(tileRef.current);
-      } catch {}
-    }
-    const tileUrl =
-      theme === "dark"
-        ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-        : "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
-    tileRef.current = L.tileLayer(tileUrl, {
-      attribution: "&copy; OpenStreetMap contributors",
-      maxZoom: 19,
-    }).addTo(map);
-  }, [theme]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -133,7 +144,7 @@ export default function LeafletMap({
         fillOpacity: 0.95,
         weight: 2,
       })
-        .bindPopup("Pickup Point")
+        .bindPopup(`Pickup: ${pickup.name || "Selected"}`)
         .addTo(layers);
     }
 
@@ -145,7 +156,7 @@ export default function LeafletMap({
         fillOpacity: 0.95,
         weight: 2,
       })
-        .bindPopup("Drop-off Point")
+        .bindPopup(`Drop-off: ${dropoff.name || "Selected"}`)
         .addTo(layers);
     }
 
@@ -155,7 +166,7 @@ export default function LeafletMap({
         color: "#38bdf8",
         weight: 4,
         dashArray: "8, 8",
-        opacity: 0.85,
+        opacity: 0.9,
       }).addTo(layers);
     }
 
@@ -165,13 +176,13 @@ export default function LeafletMap({
         L.polyline(latlngs, {
           color: "#10b981",
           weight: 5,
-          opacity: 0.92,
+          opacity: 0.95,
         }).addTo(layers);
 
         L.polyline(latlngs, {
           color: "#34d399",
           weight: 20,
-          opacity: 0.14,
+          opacity: 0.16,
         }).addTo(layers);
 
         map.fitBounds(L.latLngBounds(latlngs), { padding: [40, 40], maxZoom: 13 });
@@ -200,9 +211,15 @@ export default function LeafletMap({
   }, [center, userLocation, pickup, dropoff, userRoutePolyline, selectedRide, liveGps]);
 
   return (
-    <div
-      ref={containerRef}
-      className="w-full h-[360px] sm:h-[460px] lg:h-[600px] rounded-2xl overflow-hidden relative z-0"
-    />
+    <div className={`relative w-full rounded-2xl overflow-hidden ${theme === "dark" ? "leaflet-dark-tiles" : ""}`}>
+      <div
+        ref={containerRef}
+        className="w-full h-[380px] sm:h-[480px] lg:h-[600px] z-0"
+        style={{ width: "100%", minHeight: "380px" }}
+      />
+      <span className="pointer-events-none absolute bottom-2 left-2 z-[400] rounded-md bg-slate-950/75 px-2 py-0.5 text-[10px] text-slate-300">
+        {tileStatus === "osm" ? "OpenStreetMap Live" : "OSM Voyager Fallback"}
+      </span>
+    </div>
   );
 }
