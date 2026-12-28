@@ -12,8 +12,6 @@ import {
   Compass,
   Car,
   Route,
-  Calculator,
-  Cpu,
   User,
   LogOut,
 } from "lucide-react";
@@ -38,8 +36,6 @@ export default function Navbar({
     { id: "intro", label: t.navIntro || "Intro", icon: Compass },
     { id: "intracity", label: t.navIntracity || "Intracity", icon: Car },
     { id: "intercity", label: t.navIntercity || "Intercity", icon: Route },
-    { id: "fares", label: t.navFares || "Fare Cap", icon: Calculator },
-    { id: "system", label: t.navSystem || "System Design", icon: Cpu },
     { id: "profile", label: t.navProfile || "Profile", icon: User },
   ];
 
@@ -74,7 +70,7 @@ export default function Navbar({
           </div>
         </button>
 
-        {/* Desktop Nav Links */}
+        {/* Desktop Nav Links (Main Pages Only) */}
         <nav className="hidden lg:flex items-center gap-1">
           {navItems.map((item) => {
             const Icon = item.icon;
@@ -83,7 +79,7 @@ export default function Navbar({
               <button
                 key={item.id}
                 onClick={() => handleNav(item.id)}
-                className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
                   active
                     ? "bg-emerald-500/15 text-emerald-500 border border-emerald-500/30"
                     : "opacity-75 hover:opacity-100 hover:bg-slate-500/10"
@@ -169,7 +165,6 @@ export default function Navbar({
             </button>
           )}
 
-          {/* Mobile Menu Toggle */}
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             className="lg:hidden p-2 rounded-xl border border-slate-700/50"
@@ -180,7 +175,6 @@ export default function Navbar({
         </div>
       </div>
 
-      {/* Mobile Dropdown Menu */}
       {mobileMenuOpen && (
         <div className={`lg:hidden border-t px-4 py-3 space-y-2 ${isDark ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white"}`}>
           <div className="grid grid-cols-2 gap-2">
