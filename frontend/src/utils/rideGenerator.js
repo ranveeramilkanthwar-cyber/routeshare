@@ -1,9 +1,10 @@
 /**
- * Area-Aware Dynamic Rider & Ride Generator
- * Produces completely distinct riders, vehicles, regional RTO plates, and routes
- * for every searched area, district, village, and corridor—never repeating the same riders.
+ * Area-Aware Distinct Rider & Route Generator
+ * Generates completely distinct drivers, vehicles, regional RTO plates, and DIFFERENT going routes:
+ * - mode === "inside_city" ("Intercity" button per user spec: local commutes inside the user's city)
+ * - mode === "city_to_city" ("Intracity" button per user spec: city ↔ other taluka or city routes)
  */
-import { MAHARASHTRA_PLACES } from "../data/maharashtraGeo";
+import { CITY_LOCAL_ZONES, MAHARASHTRA_PLACES } from "../data/maharashtraGeo";
 import { calculateMaxFuelCapInr, formatClockTiming, haversineMeters } from "./spatial";
 
 const FIRST_NAMES_M = [
@@ -21,7 +22,7 @@ const FIRST_NAMES_F = [
 const LAST_NAMES = [
   "Deshmukh", "Kulkarni", "Joshi", "Patil", "Shinde", "Chavan", "Pawar", "Gokhale",
   "Jadhav", "Bhosale", "More", "Sawant", "Mane", "Rane", "Phadke", "Kadam",
-  "Thorat", "Deshpande", "Chitale", "Salunkhe", "Kamble", "Gaikwad", "Kulkarni", "Naik",
+  "Thorat", "Deshpande", "Chitale", "Salunkhe", "Kamble", "Gaikwad", "Naik", "Bapat",
 ];
 
 const CARS = [
@@ -52,23 +53,41 @@ function seededRand(seed) {
 }
 
 function getRegionalRto(lat, lng) {
-  if (lat > 20.5 && lng > 77.5) return ["MH-31", "MH-40", "MH-27", "MH-34"]; // Nagpur / Vidarbha
-  if (lat > 19.4 && lng > 74.8 && lng < 77.5) return ["MH-20", "MH-21", "MH-23", "MH-26"]; // Marathwada
-  if (lat > 19.5 && lng <= 74.8) return ["MH-15", "MH-18", "MH-19", "MH-39"]; // Nashik / North MH
-  if (lat < 17.8 && lng < 75.5) return ["MH-09", "MH-10", "MH-11", "MH-07"]; // Kolhapur / Satara / Konkan
-  if (lng < 73.3) return ["MH-01", "MH-02", "MH-03", "MH-04", "MH-43", "MH-46"]; // Mumbai / Thane / Raigad
-  return ["MH-12", "MH-14", "MH-16", "MH-42"]; // Pune / Ahilyanagar
+  if (lat > 20.5 && lng > 77.5) return ["MH-31", "MH-40", "MH-27", "MH-34"];
+  if (lat > 19.4 && lng > 74.8 && lng < 77.5) return ["MH-20", "MH-21", "MH-23", "MH-26"];
+  if (lat > 19.5 && lng <= 74.8) return ["MH-15", "MH-18", "MH-19", "MH-39"];
+  if (lat < 17.8 && lng < 75.5) return ["MH-09", "MH-10", "MH-11", "MH-07"];
+  if (lng < 73.3) return ["MH-01", "MH-02", "MH-03", "MH-04", "MH-43", "MH-46"];
+  return ["MH-12", "MH-14", "MH-16", "MH-42"];
 }
 
-function buildUniqueRide({ seed, idx, pickup, dropoff, polyline, distanceKm, durationMin, streets, usedNames, usedVehicles }) {
+function buildCurvedPolyline(a, b, idx) {
+  const offset = ((idx % 2 === 0 ? 1 : -1) * (0.005 + (idx % 3) * 0.003));
+  const m1 = {
+    lat: a.lat + (b.lat - a.lat) * 0.33 + offset,
+    lng: a.lng + (b.lng - a.lng) * 0.33 - offset,
+  };
+  const m2 = {
+    lat: a.lat + (b.lat - a.lat) * 0.66 - offset * 0.6,
+    lng: a.lng + (b.lng - a.lng) * 0.66 + offset * 0.8,
+  };
+  return [
+    { lat: a.lat, lng: a.lng },
+    m1,
+    m2,
+    { lat: b.lat, lng: b.lng },
+  ];
+}
+
+function buildUniqueRide({ seed, idx, origin, dest, polyline, distanceKm, durationMin, corridorTag, usedNames, usedVehicles }) {
   const isBike = idx % 2 === 1;
   const isFemale = seededRand(seed + 11) > 0.5;
   const womenOnly = isFemale && seededRand(seed + 19) > 0.45;
-  const isFree = seededRand(seed + 23) > 0.85;
+  const isFree = seededRand(seed + 23) > 0.82;
 
   const firstPool = isFemale ? FIRST_NAMES_F : FIRST_NAMES_M;
   let driverName = "";
-  for (let attempt = 0; attempt < 15; attempt++) {
+  for (let attempt = 0; attempt < 20; attempt++) {
     const f = firstPool[Math.floor(seededRand(seed + 31 + attempt * 7) * firstPool.length)];
     const l = LAST_NAMES[Math.floor(seededRand(seed + 43 + attempt * 11) * LAST_NAMES.length)];
     const candidate = `${f} ${l}`;
@@ -78,21 +97,21 @@ function buildUniqueRide({ seed, idx, pickup, dropoff, polyline, distanceKm, dur
       break;
     }
   }
-  if (!driverName) driverName = `${firstPool[idx % firstPool.length]} ${LAST_NAMES[(idx * 3) % LAST_NAMES.length]}`;
+  if (!driverName) driverName = `${firstPool[idx % firstPool.length]} ${LAST_NAMES[(idx * 5) % LAST_NAMES.length]}`;
 
   const vehPool = isBike ? BIKES : CARS;
   let vehicleModel = vehPool[Math.floor(seededRand(seed + 59) * vehPool.length)];
-  for (let attempt = 0; attempt < 10 && usedVehicles.has(vehicleModel); attempt++) {
+  for (let attempt = 0; attempt < 12 && usedVehicles.has(vehicleModel); attempt++) {
     vehicleModel = vehPool[(Math.floor(seededRand(seed + 59) * vehPool.length) + attempt) % vehPool.length];
   }
   usedVehicles.add(vehicleModel);
 
-  const rtos = getRegionalRto(pickup.lat, pickup.lng);
+  const rtos = getRegionalRto(origin.lat, origin.lng);
   const rto = rtos[Math.floor(seededRand(seed + 71) * rtos.length)];
   const plateNum = 1000 + Math.floor(seededRand(seed + 83) * 8999);
 
   const seatsAvailable = isBike ? 1 : 1 + Math.floor(seededRand(seed + 97) * 3);
-  const offsetMins = 6 + idx * 14 + Math.floor(seededRand(seed + 101) * 9);
+  const offsetMins = 5 + idx * 13 + Math.floor(seededRand(seed + 101) * 9);
   const timing = formatClockTiming(offsetMins, durationMin);
   const cap = calculateMaxFuelCapInr({
     distanceKm,
@@ -113,11 +132,9 @@ function buildUniqueRide({ seed, idx, pickup, dropoff, polyline, distanceKm, dur
     vehicleType: isBike ? "bike" : "car",
     vehicleModel,
     plateNumber: `${rto}-RS-${plateNum}`,
-    originName: pickup.name || "Selected Pickup",
-    destName: dropoff.name || "Selected Drop-off",
-    corridorTag: streets?.[idx % Math.max(1, streets?.length || 1)]
-      ? `Via ${streets[idx % streets.length]}`
-      : `${rto} Local Corridor`,
+    originName: origin.name || "Origin",
+    destName: dest.name || "Destination",
+    corridorTag,
     departureTime: `${timing.depStr} → ${timing.arrStr} (${durationMin}m)`,
     seatsAvailable,
     totalSeats: seatsAvailable,
@@ -127,10 +144,14 @@ function buildUniqueRide({ seed, idx, pickup, dropoff, polyline, distanceKm, dur
     womenOnly,
     distanceKm,
     boardingPin: String(1000 + Math.floor(seededRand(seed + 139) * 8999)),
+    amenities: isBike ? ["Helmet", "Quick Hop"] : ["AC", "Luggage", "Instant Book"],
     polyline,
   };
 }
 
+/**
+ * Generates rides for an exact searched Pickup -> Dropoff OSRM corridor.
+ */
 export function generateVariedCorridorRides({ pickup, dropoff, route, count = 4 }) {
   if (!pickup || !dropoff || !route) return [];
   const key = `${pickup.name}|${dropoff.name}|${pickup.lat.toFixed(4)},${pickup.lng.toFixed(4)}->${dropoff.lat.toFixed(4)},${dropoff.lng.toFixed(4)}`;
@@ -144,12 +165,14 @@ export function generateVariedCorridorRides({ pickup, dropoff, route, count = 4 
       buildUniqueRide({
         seed: baseSeed + i * 313,
         idx: i,
-        pickup,
-        dropoff,
+        origin: pickup,
+        dest: dropoff,
         polyline: route.polyline,
         distanceKm: route.distanceKm,
         durationMin: route.durationMin,
-        streets: route.streets,
+        corridorTag: route.streets?.[i % Math.max(1, route.streets?.length || 1)]
+          ? `Via ${route.streets[i % route.streets.length]}`
+          : "OSRM Street Match",
         usedNames,
         usedVehicles,
       })
@@ -158,40 +181,84 @@ export function generateVariedCorridorRides({ pickup, dropoff, route, count = 4 
   return out;
 }
 
-export function generateNearbyAreaRides(origin, mode = "intracity", count = 4) {
+/**
+ * Generates DISTINCT going routes and rides depending on mode:
+ * - "inside_city": Short local routes INSIDE the user's current city (neighborhood ↔ neighborhood)
+ * - "city_to_city": Regional/highway routes FROM user's city TO surrounding talukas & other cities
+ */
+export function generateModeSpecificAreaRides(origin, mode = "city_to_city", count = 5) {
   if (!origin) return [];
-  const sorted = [...MAHARASHTRA_PLACES]
+  const usedNames = new Set();
+  const usedVehicles = new Set();
+  const baseSeed = hashString(`${origin.name}|${origin.lat.toFixed(3)},${origin.lng.toFixed(3)}|${mode}`);
+
+  if (mode === "inside_city") {
+    // Find matching city zone or synthesize distinct local inner-city street hubs around `origin`
+    const matchedCityKey = Object.keys(CITY_LOCAL_ZONES).find((city) => {
+      const first = CITY_LOCAL_ZONES[city][0];
+      return (
+        (origin.name || "").toLowerCase().includes(city.toLowerCase()) ||
+        haversineMeters(origin, first) / 1000 < 30
+      );
+    });
+
+    const zones = matchedCityKey
+      ? CITY_LOCAL_ZONES[matchedCityKey]
+      : [
+          { name: `${origin.name || "City"} Central Square`, lat: origin.lat + 0.025, lng: origin.lng + 0.022 },
+          { name: `${origin.name || "City"} IT / Industrial Park`, lat: origin.lat - 0.032, lng: origin.lng + 0.034 },
+          { name: `${origin.name || "City"} University Campus`, lat: origin.lat + 0.038, lng: origin.lng - 0.028 },
+          { name: `${origin.name || "City"} Railway Junction`, lat: origin.lat - 0.021, lng: origin.lng - 0.031 },
+          { name: `${origin.name || "City"} Tech Corridor`, lat: origin.lat + 0.015, lng: origin.lng + 0.048 },
+          { name: `${origin.name || "City"} Main Market`, lat: origin.lat - 0.035, lng: origin.lng + 0.012 },
+        ];
+
+    const results = [];
+    for (let i = 0; i < Math.min(count, zones.length); i++) {
+      const fromPt = i === 0 ? { name: origin.name || zones[0].name, lat: origin.lat, lng: origin.lng } : zones[i % zones.length];
+      const toPt = zones[(i + 2) % zones.length];
+      const distKm = Math.max(3.2, Number(((haversineMeters(fromPt, toPt) / 1000) * 1.25).toFixed(1)));
+      const durationMin = Math.max(8, Math.round(distKm * 2.5));
+      results.push(
+        buildUniqueRide({
+          seed: baseSeed + i * 521,
+          idx: i,
+          origin: fromPt,
+          dest: toPt,
+          polyline: buildCurvedPolyline(fromPt, toPt, i),
+          distanceKm: distKm,
+          durationMin,
+          corridorTag: "Inside-City Local",
+          usedNames,
+          usedVehicles,
+        })
+      );
+    }
+    return results;
+  }
+
+  // mode === "city_to_city": City ↔ other Taluka or City (25 km – 380 km)
+  const sortedRegional = [...MAHARASHTRA_PLACES]
     .map((p) => ({
       ...p,
       distKm: Number((haversineMeters(origin, p) / 1000).toFixed(1)),
     }))
-    .filter((p) => (mode === "intracity" ? p.distKm >= 3 && p.distKm <= 65 : p.distKm > 35 && p.distKm <= 320))
+    .filter((p) => p.distKm >= 25 && p.distKm <= 380)
     .sort((a, b) => a.distKm - b.distKm);
 
-  const candidates = sorted.length >= count ? sorted.slice(0, count) : sorted;
-  if (candidates.length === 0) return [];
-
-  const baseSeed = hashString(`${origin.name}|${origin.lat.toFixed(4)},${origin.lng.toFixed(4)}|${mode}`);
-  const usedNames = new Set();
-  const usedVehicles = new Set();
-
-  return candidates.map((dest, i) => {
-    const distKm = Math.max(4, Number((dest.distKm * 1.18).toFixed(1)));
-    const durationMin = Math.max(10, Math.round(distKm * 1.7));
-    const polyline = [
-      { lat: origin.lat, lng: origin.lng },
-      { lat: (origin.lat + dest.lat) / 2 + 0.004, lng: (origin.lng + dest.lng) / 2 - 0.004 },
-      { lat: dest.lat, lng: dest.lng },
-    ];
+  const targets = sortedRegional.slice(0, count);
+  return targets.map((dest, i) => {
+    const distKm = Math.max(28, Number((dest.distKm * 1.18).toFixed(1)));
+    const durationMin = Math.max(35, Math.round(distKm * 1.35));
     return buildUniqueRide({
-      seed: baseSeed + i * 419,
+      seed: baseSeed + i * 617,
       idx: i,
-      pickup: origin,
-      dropoff: dest,
-      polyline,
+      origin,
+      dest,
+      polyline: buildCurvedPolyline(origin, dest, i),
       distanceKm: distKm,
       durationMin,
-      streets: [`${dest.district} Road`],
+      corridorTag: `${dest.district} Highway`,
       usedNames,
       usedVehicles,
     });
