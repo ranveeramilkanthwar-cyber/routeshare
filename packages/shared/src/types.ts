@@ -1,8 +1,16 @@
 export type VehicleType = "car" | "bike";
+export type TripType = "intracity" | "intercity";
 export type Gender = "male" | "female" | "other" | "unspecified";
 export type KycStatus = "pending" | "verified" | "rejected";
-export type RideStatus = "active" | "completed" | "cancelled";
-export type BookingStatus = "requested" | "confirmed" | "in_progress" | "completed" | "cancelled";
+export type RideStatus = "scheduled" | "active" | "completed" | "cancelled";
+export type BookingStatus =
+  | "requested"
+  | "accepted"
+  | "confirmed"
+  | "boarded"
+  | "in_progress"
+  | "completed"
+  | "cancelled";
 
 export interface LatLng {
   lat: number;
@@ -66,6 +74,7 @@ export interface RideRecord {
   id: string;
   driverId: string;
   driver?: UserPublic;
+  tripType: TripType;
   vehicleType: VehicleType;
   vehicleModel?: string;
   vehicleNumberMasked?: string;
@@ -94,9 +103,16 @@ export interface MatchedRide extends RideRecord {
   detourKm: number;
   pickupWalkMeters: number;
   dropoffWalkMeters: number;
+  pickupRoadKm: number;
+  pickupRoadEstimated?: boolean;
+  sharedRouteRoadKm: number;
+  totalRouteRoadKm: number;
+  pickupDistMetersToLine?: number;
+  insideRadius?: boolean;
   snappedPickup: LatLng;
   snappedDropoff: LatLng;
   sharedSegmentPolyline: GeoJsonLineString;
+  pickupAccessPolyline?: GeoJsonLineString;
   walkingAccessPolyline?: GeoJsonLineString;
 }
 
@@ -123,7 +139,13 @@ export interface SafetyEvent {
   id: string;
   rideId: string;
   bookingId?: string;
-  eventType: "route_deviation" | "prolonged_stop" | "sos" | "checkin_ok";
+  eventType:
+    | "route_deviation"
+    | "prolonged_stop"
+    | "silent_checkin"
+    | "checkin_ok"
+    | "sos"
+    | "sos_alert";
   severity: "info" | "warning" | "critical";
   lat: number;
   lng: number;

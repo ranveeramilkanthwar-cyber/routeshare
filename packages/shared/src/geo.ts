@@ -1,4 +1,4 @@
-import type { GeoJsonLineString, LatLng } from "./types.js";
+import type { GeoJsonLineString, LatLng, TripType } from "./types.js";
 
 const EARTH_RADIUS_M = 6371000;
 
@@ -45,11 +45,56 @@ export function pointToSegmentProjection(
   };
 }
 
+/**
+ * Sums vertex-by-vertex geodesic length along an OSRM street LineString in km.
+ */
+export function polylineRoadLengthKm(coords: [number, number][]): number {
+  if (!Array.isArray(coords) || coords.length < 2) return 0;
+  let totalM = 0;
+  for (let i = 0; i < coords.length - 1; i++) {
+    totalM += haversineMeters(
+      { lat: coords[i][1], lng: coords[i][0] },
+      { lat: coords[i + 1][1], lng: coords[i + 1][0] }
+    );
+  }
+  return Number((totalM / 1000).toFixed(2));
+}
+
+/**
+ * Finds the nearest point along an OSRM road polyline and its normalized position [0..1].
+ */
+export function closestPointOnRoadPolyline(
+  line: GeoJsonLineString,
+  point: LatLng
+): { distMeters: number; segIdx: number; t: number; snapped: LatLng; locate: number } {
+  const coords = line.coordinates;
+  if (!Array.isArray(coords) || coords.length < 2) {
+    return { distMeters: Infinity, segIdx: 0, t: 0, snapped: point, locate: 0 };
+  }
+  let best = { dist: Infinity, segIdx: 0, t: 0, pt: point };
+  for (let i = 0; i < coords.length - 1; i++) {
+    const a: LatLng = { lat: coords[i][1], lng: coords[i][0] };
+    const b: LatLng = { lat: coords[i + 1][1], lng: coords[i + 1][0] };
+    const res = pointToSegmentProjection(point, a, b);
+    if (res.distanceMeters < best.dist) {
+      best = { dist: res.distanceMeters, segIdx: i, t: res.t, pt: res.projected };
+    }
+  }
+  return {
+    distMeters: Math.round(best.dist),
+    segIdx: best.segIdx,
+    t: best.t,
+    snapped: best.pt,
+    locate: (best.segIdx + best.t) / (coords.length - 1),
+  };
+}
+
 export interface CorridorSliceResult {
   matched: boolean;
   pickupDistMeters: number;
   dropoffDistMeters: number;
   matchPercent: number;
+  sharedRouteRoadKm: number;
   snappedPickup: LatLng;
   snappedDropoff: LatLng;
   sharedSegmentPolyline: GeoJsonLineString;
@@ -72,51 +117,40 @@ export function matchAndSliceRoadCorridor(
       pickupDistMeters: Infinity,
       dropoffDistMeters: Infinity,
       matchPercent: 0,
+      sharedRouteRoadKm: 0,
       snappedPickup: pickup,
       snappedDropoff: dropoff,
       sharedSegmentPolyline: { type: "LineString", coordinates: [] },
     };
   }
 
-  let bestP = { dist: Infinity, segIdx: 0, t: 0, pt: pickup };
-  let bestD = { dist: Infinity, segIdx: 0, t: 0, pt: dropoff };
+  const bestP = closestPointOnRoadPolyline(line, pickup);
+  const bestD = closestPointOnRoadPolyline(line, dropoff);
 
-  for (let i = 0; i < coords.length - 1; i++) {
-    const a: LatLng = { lat: coords[i][1], lng: coords[i][0] };
-    const b: LatLng = { lat: coords[i + 1][1], lng: coords[i + 1][0] };
-    const pRes = pointToSegmentProjection(pickup, a, b);
-    if (pRes.distanceMeters < bestP.dist) {
-      bestP = { dist: pRes.distanceMeters, segIdx: i, t: pRes.t, pt: pRes.projected };
-    }
-    const dRes = pointToSegmentProjection(dropoff, a, b);
-    if (dRes.distanceMeters < bestD.dist) {
-      bestD = { dist: dRes.distanceMeters, segIdx: i, t: dRes.t, pt: dRes.projected };
-    }
-  }
-
-  const pLocate = (bestP.segIdx + bestP.t) / (coords.length - 1);
-  const dLocate = (bestD.segIdx + bestD.t) / (coords.length - 1);
   const matched =
-    pLocate < dLocate &&
-    bestP.dist <= corridorMeters &&
-    bestD.dist <= corridorMeters;
+    bestP.locate < bestD.locate &&
+    bestP.distMeters <= corridorMeters &&
+    bestD.distMeters <= corridorMeters;
 
   const slicedCoords: [number, number][] = [];
   if (matched) {
-    slicedCoords.push([bestP.pt.lng, bestP.pt.lat]);
+    slicedCoords.push([bestP.snapped.lng, bestP.snapped.lat]);
     for (let k = bestP.segIdx + 1; k <= bestD.segIdx; k++) {
       slicedCoords.push(coords[k]);
     }
-    slicedCoords.push([bestD.pt.lng, bestD.pt.lat]);
+    slicedCoords.push([bestD.snapped.lng, bestD.snapped.lat]);
   }
 
   return {
     matched,
-    pickupDistMeters: Math.round(bestP.dist),
-    dropoffDistMeters: Math.round(bestD.dist),
-    matchPercent: matched ? Math.max(18, Math.min(100, Math.round((dLocate - pLocate) * 100))) : 0,
-    snappedPickup: bestP.pt,
-    snappedDropoff: bestD.pt,
+    pickupDistMeters: bestP.distMeters,
+    dropoffDistMeters: bestD.distMeters,
+    matchPercent: matched
+      ? Math.max(18, Math.min(100, Math.round((bestD.locate - bestP.locate) * 100)))
+      : 0,
+    sharedRouteRoadKm: matched ? polylineRoadLengthKm(slicedCoords) : 0,
+    snappedPickup: bestP.snapped,
+    snappedDropoff: bestD.snapped,
     sharedSegmentPolyline: {
       type: "LineString",
       coordinates: slicedCoords.length >= 2 ? slicedCoords : [],
@@ -125,14 +159,10 @@ export function matchAndSliceRoadCorridor(
 }
 
 export function minDistanceToRoadLine(line: GeoJsonLineString, point: LatLng): number {
-  const coords = line.coordinates;
-  if (!coords || coords.length < 2) return Infinity;
-  let best = Infinity;
-  for (let i = 0; i < coords.length - 1; i++) {
-    const a: LatLng = { lat: coords[i][1], lng: coords[i][0] };
-    const b: LatLng = { lat: coords[i + 1][1], lng: coords[i + 1][0] };
-    const d = pointToSegmentProjection(point, a, b).distanceMeters;
-    if (d < best) best = d;
-  }
-  return Math.round(best);
+  return closestPointOnRoadPolyline(line, point).distMeters;
+}
+
+export function classifyTripType(distanceKm: number, explicit?: TripType): TripType {
+  if (explicit === "intracity" || explicit === "intercity") return explicit;
+  return distanceKm >= 35 ? "intercity" : "intracity";
 }

@@ -35,6 +35,7 @@ export const geoRouteRequestSchema = z.object({
 });
 
 export const publishRideSchema = z.object({
+  tripType: z.enum(["intracity", "intercity"]).optional(),
   vehicleType: z.enum(["car", "bike"]),
   vehicleModel: z.string().min(2).max(80).optional(),
   originName: z.string().min(2).max(160),
