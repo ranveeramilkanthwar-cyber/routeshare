@@ -20,7 +20,7 @@ import ProfilePage from "./pages/ProfilePage";
 import { MAHARASHTRA_PLACES, MAHARASHTRA_SEED_RIDES, TEMPLE_SHORTCUTS } from "./data/maharashtraGeo";
 import { TRANSLATIONS } from "./i18n/translations";
 import { db } from "./utils/database";
-import { calculateMaxFuelCapInr, fetchOsrmRoute, haversineMeters, matchPassengerToPolyline } from "./utils/spatial";
+import { fetchOsrmRoute, haversineMeters, matchPassengerToPolyline } from "./utils/spatial";
 import { generateNearbyAreaRides, generateVariedCorridorRides } from "./utils/rideGenerator";
 import { parseNaturalLanguageRideLocal } from "./utils/mlInference";
 
@@ -31,6 +31,14 @@ const DEFAULT_PREFS = [
 ];
 
 const VALID_PAGES = ["intro", "intracity", "intercity", "profile"];
+
+function readStoredLoc(key) {
+  try {
+    return JSON.parse(localStorage.getItem(key) || "null");
+  } catch {
+    return null;
+  }
+}
 
 export default function App() {
   const [activePage, setActivePage] = useState(() => {
@@ -43,28 +51,32 @@ export default function App() {
   const t = TRANSLATIONS[lang] || TRANSLATIONS.en;
 
   const [rides, setRides] = useState(MAHARASHTRA_SEED_RIDES);
-  const [center, setCenter] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem("rs_last_pickup") || "null") || { name: "Maharashtra", lat: 19.076, lng: 74.5 };
-    } catch {
-      return { name: "Maharashtra", lat: 19.076, lng: 74.5 };
-    }
-  });
   const [userLocation, setUserLocation] = useState(null);
-  const [pickup, setPickup] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem("rs_last_pickup") || "null");
-    } catch {
-      return null;
-    }
+
+  // Separate persistent search states for Intracity vs Intercity
+  const [intraPickup, setIntraPickup] = useState(() => readStoredLoc("rs_intra_pickup"));
+  const [intraDropoff, setIntraDropoff] = useState(() => readStoredLoc("rs_intra_dropoff"));
+  const [interPickup, setInterPickup] = useState(() => readStoredLoc("rs_inter_pickup"));
+  const [interDropoff, setInterDropoff] = useState(() => readStoredLoc("rs_inter_dropoff"));
+
+  const isIntercityMode = activePage === "intercity";
+  const pickup = isIntercityMode ? interPickup : intraPickup;
+  const dropoff = isIntercityMode ? interDropoff : intraDropoff;
+
+  const setPickup = (val) => {
+    if (isIntercityMode) setInterPickup(val);
+    else setIntraPickup(val);
+  };
+  const setDropoff = (val) => {
+    if (isIntercityMode) setInterDropoff(val);
+    else setIntraDropoff(val);
+  };
+
+  const [center, setCenter] = useState(() => {
+    const saved = readStoredLoc(activePage === "intercity" ? "rs_inter_pickup" : "rs_intra_pickup");
+    return saved || { name: "Maharashtra", lat: 19.076, lng: 74.5 };
   });
-  const [dropoff, setDropoff] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem("rs_last_dropoff") || "null");
-    } catch {
-      return null;
-    }
-  });
+
   const [clickMode, setClickMode] = useState("pickup");
   const [corridorKm, setCorridorKm] = useState(12);
   const [savedPrefs, setSavedPrefs] = useState(DEFAULT_PREFS);
@@ -87,7 +99,51 @@ export default function App() {
   const [pendingAction, setPendingAction] = useState(null);
   const [statusBanner, setStatusBanner] = useState("");
 
-  // Hydrate persistent IndexedDB state & auto-detect user GPS if permitted
+  // Sync document lang & title for full i18n
+  useEffect(() => {
+    localStorage.setItem("rs_lang", lang);
+    document.documentElement.lang = lang;
+    document.title = t.siteTitle;
+  }, [lang, t.siteTitle]);
+
+  useEffect(() => {
+    localStorage.setItem("rs_theme", theme);
+  }, [theme]);
+
+  // Persist separate Intracity and Intercity locations
+  useEffect(() => {
+    if (intraPickup) localStorage.setItem("rs_intra_pickup", JSON.stringify(intraPickup));
+  }, [intraPickup]);
+  useEffect(() => {
+    if (intraDropoff) localStorage.setItem("rs_intra_dropoff", JSON.stringify(intraDropoff));
+  }, [intraDropoff]);
+  useEffect(() => {
+    if (interPickup) localStorage.setItem("rs_inter_pickup", JSON.stringify(interPickup));
+  }, [interPickup]);
+  useEffect(() => {
+    if (interDropoff) localStorage.setItem("rs_inter_dropoff", JSON.stringify(interDropoff));
+  }, [interDropoff]);
+
+  // Find nearest Maharashtra city name for any live GPS coordinates
+  const resolveNearestCity = async (lat, lng) => {
+    try {
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=10`
+      );
+      if (res.ok) {
+        const d = await res.json();
+        const city =
+          d?.address?.city || d?.address?.town || d?.address?.state_district || d?.address?.county;
+        if (city) return city;
+      }
+    } catch {}
+    const nearest = [...MAHARASHTRA_PLACES].sort(
+      (a, b) => haversineMeters({ lat, lng }, a) - haversineMeters({ lat, lng }, b)
+    )[0];
+    return nearest?.district || "Maharashtra";
+  };
+
+  // Hydrate persistent IndexedDB state & auto-detect live GPS location
   useEffect(() => {
     async function hydrateFromDb() {
       const [sessionUser, customRides, prefs] = await Promise.all([
@@ -112,15 +168,18 @@ export default function App() {
 
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const loc = { lat: pos.coords.latitude, lng: pos.coords.longitude, name: "My GPS Location" };
-          setUserLocation(loc);
-          if (!localStorage.getItem("rs_last_pickup")) {
-            setCenter(loc);
-          }
+        async (pos) => {
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          const cityName = await resolveNearestCity(lat, lng);
+          const liveLoc = { lat, lng, name: cityName };
+          setUserLocation(liveLoc);
+          if (!readStoredLoc("rs_intra_pickup")) setIntraPickup(liveLoc);
+          if (!readStoredLoc("rs_inter_pickup")) setInterPickup(liveLoc);
+          setCenter(liveLoc);
         },
         () => {},
-        { enableHighAccuracy: false, timeout: 4000 }
+        { enableHighAccuracy: false, timeout: 4500 }
       );
     }
   }, []);
@@ -129,45 +188,28 @@ export default function App() {
     const safePage = VALID_PAGES.includes(page) ? page : "intracity";
     setActivePage(safePage);
     window.location.hash = safePage;
+    setUserRoute(null);
+    setSelectedRide(null);
     if (safePage === "intercity") {
-      // Open on the user's current city / pickup location and show intercity rides strictly for that city
-      const targetCity = pickup || userLocation || center;
+      const targetCity = interPickup || userLocation || intraPickup;
       if (targetCity) {
         setCenter(targetCity);
-        if (!pickup && userLocation) setPickup(userLocation);
+        if (!interPickup) setInterPickup(targetCity);
       }
-      setDropoff(null);
-      localStorage.removeItem("rs_last_dropoff");
-      setUserRoute(null);
-      setStatusBanner(
-        targetCity?.name && targetCity.name !== "Maharashtra"
-          ? `Intercity mode opened on ${targetCity.name} — showing intercity rides for this city.`
-          : "Intercity mode — type a city or use GPS to view intercity rides for that city."
-      );
+    } else if (safePage === "intracity") {
+      const targetLocal = intraPickup || userLocation;
+      if (targetLocal) setCenter(targetLocal);
     }
   };
 
-  useEffect(() => {
-    if (pickup) localStorage.setItem("rs_last_pickup", JSON.stringify(pickup));
-  }, [pickup]);
-
-  useEffect(() => {
-    if (dropoff) localStorage.setItem("rs_last_dropoff", JSON.stringify(dropoff));
-  }, [dropoff]);
-
-  useEffect(() => {
-    localStorage.setItem("rs_theme", theme);
-  }, [theme]);
-
-  useEffect(() => {
-    localStorage.setItem("rs_lang", lang);
-  }, [lang]);
-
-  // Sync OSRM street-level route & timing when both pickup and dropoff exist
+  // Sync OSRM street-level route & varied riders when both pickup and dropoff exist in active mode
   useEffect(() => {
     let cancelled = false;
     async function syncRoute() {
-      if (!pickup || !dropoff) return;
+      if (!pickup || !dropoff) {
+        setUserRoute(null);
+        return;
+      }
       const route = await fetchOsrmRoute(pickup, dropoff);
       if (cancelled) return;
       setUserRoute(route);
@@ -186,7 +228,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [pickup, dropoff]);
+  }, [pickup, dropoff, activePage]);
 
   // Simulate live GPS telemetry along active ride
   useEffect(() => {
@@ -204,31 +246,29 @@ export default function App() {
   }, [activeRide]);
 
   const handleUseMyLocation = () => {
-    if (!navigator.geolocation) {
-      setStatusBanner("Geolocation unavailable in this browser.");
-      return;
-    }
+    if (!navigator.geolocation) return;
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const loc = { lat: pos.coords.latitude, lng: pos.coords.longitude, name: "My Live Location" };
+      async (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        const cityName = await resolveNearestCity(lat, lng);
+        const loc = { lat, lng, name: cityName };
         setUserLocation(loc);
         setPickup(loc);
         setCenter(loc);
-        setStatusBanner("Showing rides nearest to your live GPS location.");
+        setStatusBanner(`${t.liveGps}: ${cityName}`);
       },
-      () => {
-        setStatusBanner("Location permission denied. Type your city or village above.");
-      },
+      () => {},
       { enableHighAccuracy: true, timeout: 6000 }
     );
   };
 
   const handleMapClick = (coords) => {
     if (clickMode === "pickup") {
-      setPickup({ ...coords, name: "Map Pickup Pin" });
+      setPickup({ ...coords, name: `${t.pickupWord} (${coords.lat.toFixed(3)}, ${coords.lng.toFixed(3)})` });
       setClickMode("dropoff");
     } else {
-      setDropoff({ ...coords, name: "Map Drop-off Pin" });
+      setDropoff({ ...coords, name: `${t.dropoffWord} (${coords.lat.toFixed(3)}, ${coords.lng.toFixed(3)})` });
       setClickMode("pickup");
     }
   };
@@ -250,21 +290,12 @@ export default function App() {
     }
     if (parsed.intent === "offer") {
       handleOpenPublish();
-    } else {
-      setStatusBanner(
-        `AI Matched: ${parsed.originPlace?.name || pickup?.name || "Nearby"} → ${
-          parsed.destPlace?.name || dropoff?.name || "Any"
-        } (${parsed.vehicleType.toUpperCase()})`
-      );
     }
   };
 
   const handleVoiceInput = (onTranscript) => {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      setStatusBanner("Voice input unavailable in this browser.");
-      return;
-    }
+    if (!SpeechRecognition) return;
     const rec = new SpeechRecognition();
     rec.lang = lang === "mr" ? "mr-IN" : lang === "hi" ? "hi-IN" : "en-IN";
     rec.onresult = (event) => {
@@ -275,7 +306,7 @@ export default function App() {
     rec.start();
   };
 
-  // Suggest rides strictly per user's current area/city or searched corridor
+  // Mode-aware, location-locked ride matching (Intracity vs Intercity)
   const referencePoint = pickup || userLocation || (dropoff ? dropoff : null);
   const matchedRides = useMemo(() => {
     if (!referencePoint && !dropoff) return [];
@@ -321,7 +352,6 @@ export default function App() {
       .filter((r) => {
         if (r.isDynamic) return true;
         if (pickup && dropoff) return r.matchInfo.matched;
-        // Strictly show rides connected to the searched/current city (<= 45 km of city center)
         return Math.min(r.distFromUserKm ?? Infinity, r.distEndFromRefKm ?? Infinity) <= 45;
       })
       .sort((a, b) => (a.distFromUserKm ?? 999) - (b.distFromUserKm ?? 999));
@@ -331,7 +361,6 @@ export default function App() {
     if (!user?.kycVerified) {
       setPendingAction({ type: "publish" });
       setAuthModalOpen(true);
-      setStatusBanner("Login or Register + KYC required before adding a ride.");
       return;
     }
     setPublishModalOpen(true);
@@ -341,7 +370,6 @@ export default function App() {
     if (!user?.kycVerified) {
       setPendingAction({ type: "book", ride });
       setAuthModalOpen(true);
-      setStatusBanner("Login or Register + KYC required before booking a ride.");
       return;
     }
     setActiveRide(ride);
@@ -356,7 +384,6 @@ export default function App() {
     setUser(null);
     setActiveRide(null);
     setRideHistory([]);
-    setStatusBanner("Logged out.");
   };
 
   const shellClass =
@@ -380,7 +407,6 @@ export default function App() {
 
   return (
     <div className={`min-h-screen flex flex-col transition-colors relative overflow-x-hidden ${shellClass}`}>
-      {/* Subtle Cooling Moving Background */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden z-0">
         <div className="animate-orb-1 absolute -top-24 -left-24 h-96 w-96 rounded-full bg-emerald-500/8 blur-3xl" />
         <div className="animate-orb-2 absolute bottom-0 -right-24 h-[28rem] w-[28rem] rounded-full bg-sky-500/8 blur-3xl" />
@@ -404,6 +430,7 @@ export default function App() {
 
         {activePage === "intro" && (
           <IntroPage
+            t={t}
             isDark={isDark}
             onNavigate={navigate}
             onOpenAuth={() => setAuthModalOpen(true)}
@@ -414,6 +441,7 @@ export default function App() {
 
         {activePage === "profile" && (
           <ProfilePage
+            t={t}
             isDark={isDark}
             user={user}
             onOpenAuth={() => setAuthModalOpen(true)}
@@ -432,7 +460,10 @@ export default function App() {
                 <div className="flex items-center gap-2 text-xs">
                   <MapPin className="w-4 h-4 text-emerald-500" />
                   <span className="opacity-75">
-                    {t.tapMapHint}: <strong className="uppercase text-emerald-500">{clickMode}</strong>
+                    {t.tapMapHint}:{" "}
+                    <strong className="uppercase text-emerald-500">
+                      {clickMode === "pickup" ? t.pickupWord : t.dropoffWord}
+                    </strong>
                   </span>
                 </div>
 
@@ -450,7 +481,7 @@ export default function App() {
                     }}
                     className={`rounded-xl border px-2.5 py-1.5 text-xs outline-none ${isDark ? "border-slate-700 bg-slate-950 text-white" : "border-slate-200 bg-slate-50 text-slate-900"}`}
                   >
-                    <option value="">Jump to District / Temple...</option>
+                    <option value="">{t.jumpToPlace}</option>
                     {MAHARASHTRA_PLACES.map((c) => (
                       <option key={`${c.name}-${c.district}`} value={c.name}>
                         {c.name} ({c.district})
@@ -467,7 +498,7 @@ export default function App() {
 
                   {liveGps && (
                     <span className="flex items-center gap-1 rounded-xl bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-400">
-                      <Navigation className="w-3 h-3" /> Live GPS
+                      <Navigation className="w-3 h-3" /> {t.liveGps}
                     </span>
                   )}
                 </div>
@@ -490,16 +521,21 @@ export default function App() {
               {userRoute && (
                 <div className={`rounded-2xl border px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs backdrop-blur-md ${cardClass}`}>
                   <div>
-                    <span className="font-bold text-emerald-500">{userRoute.distanceKm} km</span> •{" "}
-                    <span className="font-semibold">{userRoute.durationMin} min</span>
+                    <span className="font-bold text-emerald-500">
+                      {userRoute.distanceKm} {t.kmUnit}
+                    </span>{" "}
+                    •{" "}
+                    <span className="font-semibold">
+                      {userRoute.durationMin} {t.minUnit}
+                    </span>
                     {userRoute.streets?.length > 0 && (
                       <span className="opacity-70 ml-2">
-                        Via {userRoute.streets.slice(0, 3).join(" → ")}
+                        {t.viaPrefix} {userRoute.streets.slice(0, 3).join(" → ")}
                       </span>
                     )}
                   </div>
                   <span className="rounded-lg bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-500">
-                    OSRM Live Route
+                    {t.osrmLiveRoute}
                   </span>
                 </div>
               )}
@@ -509,20 +545,22 @@ export default function App() {
             <section className="order-2 lg:order-1 lg:col-span-5 flex flex-col gap-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-base font-bold tracking-tight">
-                  {activePage === "intracity" ? "Intracity & Local" : "Intercity & Temples"}
+                  {isIntercityMode ? t.intercityHeading : t.intracityHeading}
                 </h2>
                 <button
                   onClick={() => setShowFilters(!showFilters)}
                   className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition ${cardClass}`}
                 >
                   <SlidersHorizontal className="w-3.5 h-3.5" />
-                  {showFilters ? "Hide Filters" : "Filters & Temples"}
+                  {showFilters ? t.hideFilters : t.showFilters}
                 </button>
               </div>
 
               <LocationSearchPanel
                 t={t}
+                mode={isIntercityMode ? "intercity" : "intracity"}
                 isDark={isDark}
+                userLocation={userLocation}
                 pickupLabel={pickup?.name || ""}
                 dropoffLabel={dropoff?.name || ""}
                 corridorKm={corridorKm}
@@ -536,7 +574,7 @@ export default function App() {
                 onNlCommand={handleNlCommand}
                 onVoiceInput={handleVoiceInput}
                 onSavePref={async (name) => {
-                  if (!name) return;
+                  if (!name || !dropoff) return;
                   const next = [
                     ...savedPrefs.slice(0, 3),
                     {
@@ -597,7 +635,6 @@ export default function App() {
                     </button>
                   </div>
 
-                  {/* Horizontal Scrolling Temple Cards */}
                   <div className="flex gap-2 overflow-x-auto snap-x snap-mandatory pb-1.5 no-scrollbar">
                     {TEMPLE_SHORTCUTS.map((tpl) => (
                       <button
@@ -626,20 +663,18 @@ export default function App() {
 
               {activeRide && (
                 <ActiveRideSafety
+                  t={t}
                   ride={activeRide}
                   guardianPhone={user?.guardianPhone}
                   onEndRide={() => {
                     const savedAmt = Math.max(0, (activeRide.commercialFareInr || 0) - (activeRide.priceInr || 0));
                     const co2 = Number((activeRide.distanceKm * 0.14).toFixed(1));
-                    setStatusBanner(
-                      `Trip Completed! Trust Summary: 5★ Safety Score • Saved ₹${savedAmt} & ${co2} kg CO₂.`
-                    );
+                    setStatusBanner(`✓ ₹${savedAmt} • ${co2} kg ${t.co2Saved}`);
                     setActiveRide(null);
                   }}
                 />
               )}
 
-              {/* Nearby / Matched Ride Cards */}
               {matchedRides.length === 0 ? (
                 <div className={`rounded-2xl border p-6 text-center text-xs opacity-70 backdrop-blur-md space-y-2 ${cardClass}`}>
                   <p>{t.typeLocationPrompt}</p>
@@ -647,7 +682,7 @@ export default function App() {
                     onClick={handleUseMyLocation}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500/15 border border-sky-500/35 px-3.5 py-2 text-xs font-semibold text-sky-400 hover:bg-sky-500/25"
                   >
-                    <LocateFixed className="w-3.5 h-3.5" /> Find Rides Near My Location
+                    <LocateFixed className="w-3.5 h-3.5" /> {t.findNearMe}
                   </button>
                 </div>
               ) : (
@@ -671,12 +706,12 @@ export default function App() {
                             </span>
                             {ride.distFromUserKm !== null && (
                               <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-sky-400">
-                                {ride.distFromUserKm} km away
+                                {ride.distFromUserKm} {t.awaySuffix}
                               </span>
                             )}
                             {pickup && dropoff && ride.matchInfo?.overlapPct > 0 && (
                               <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-400">
-                                {ride.matchInfo.overlapPct}% match
+                                {ride.matchInfo.overlapPct}{t.matchSuffix}
                               </span>
                             )}
                           </div>
@@ -726,6 +761,7 @@ export default function App() {
         )}
 
         <OtpKycModal
+          t={t}
           open={authModalOpen}
           onClose={() => {
             setAuthModalOpen(false);
@@ -736,7 +772,7 @@ export default function App() {
             setUser(u);
             const bookings = await db.getBookings(u.phone);
             setRideHistory(bookings);
-            setStatusBanner(`Verified as ${u.name}.`);
+            setStatusBanner(`${t.verified}: ${u.name}`);
             if (pendingAction?.type === "publish") {
               setPublishModalOpen(true);
             } else if (pendingAction?.type === "book" && pendingAction.ride) {
@@ -750,6 +786,7 @@ export default function App() {
         />
 
         <PublishRideModal
+          t={t}
           open={publishModalOpen}
           onClose={() => setPublishModalOpen(false)}
           user={user}
@@ -760,7 +797,6 @@ export default function App() {
             setRides((prev) => [newRide, ...prev]);
             setSelectedRide(newRide);
             setRideHistory((prev) => [newRide, ...prev]);
-            setStatusBanner("Route published & saved!");
           }}
         />
       </div>
