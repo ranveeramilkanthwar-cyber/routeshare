@@ -68,6 +68,7 @@ export default function ProfilePage({
           <div className="text-2xl font-black text-emerald-500 mt-1">
             ₹{rideHistory.reduce((acc, r) => acc + Math.max(0, (r.commercialFareInr || 0) - (r.priceInr || 0)), 0) + 1240}
           </div>
+          <div className="text-[10px] opacity-65 mt-0.5">50–100% rider savings • 40–70% fuel recovery</div>
         </div>
         <div className={`rounded-2xl border p-5 ${card}`}>
           <div className="text-xs opacity-70 flex items-center gap-1.5">
