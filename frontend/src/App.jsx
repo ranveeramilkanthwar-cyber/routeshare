@@ -49,10 +49,28 @@ export default function App() {
   const t = TRANSLATIONS[lang] || TRANSLATIONS.en;
 
   const [rides, setRides] = useState(MAHARASHTRA_SEED_RIDES);
-  const [center, setCenter] = useState({ name: "Shivajinagar, Pune", lat: 18.5308, lng: 73.8475 });
+  const [center, setCenter] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("rs_last_pickup") || "null") || { name: "Maharashtra", lat: 19.076, lng: 74.5 };
+    } catch {
+      return { name: "Maharashtra", lat: 19.076, lng: 74.5 };
+    }
+  });
   const [userLocation, setUserLocation] = useState(null);
-  const [pickup, setPickup] = useState({ lat: 18.5913, lng: 73.7389, name: "Hinjewadi Phase 2" });
-  const [dropoff, setDropoff] = useState({ lat: 18.5515, lng: 73.9498, name: "Kharadi EON IT Park" });
+  const [pickup, setPickup] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("rs_last_pickup") || "null");
+    } catch {
+      return null;
+    }
+  });
+  const [dropoff, setDropoff] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("rs_last_dropoff") || "null");
+    } catch {
+      return null;
+    }
+  });
   const [clickMode, setClickMode] = useState("pickup");
   const [corridorKm, setCorridorKm] = useState(12);
   const [savedPrefs, setSavedPrefs] = useState(DEFAULT_PREFS);
@@ -62,7 +80,7 @@ export default function App() {
   const [womenOnlyFilter, setWomenOnlyFilter] = useState(false);
   const [freeOnlyFilter, setFreeOnlyFilter] = useState(false);
 
-  const [selectedRide, setSelectedRide] = useState(MAHARASHTRA_SEED_RIDES[1]);
+  const [selectedRide, setSelectedRide] = useState(null);
   const [userRoute, setUserRoute] = useState(null);
   const [activeRide, setActiveRide] = useState(null);
   const [liveGps, setLiveGps] = useState(null);
@@ -103,16 +121,15 @@ export default function App() {
     const safePage = VALID_PAGES.includes(page) ? page : "intracity";
     setActivePage(safePage);
     window.location.hash = safePage;
-    if (safePage === "intracity") {
-      setPickup({ lat: 18.5913, lng: 73.7389, name: "Hinjewadi Phase 2" });
-      setDropoff({ lat: 18.5515, lng: 73.9498, name: "Kharadi EON IT Park" });
-      setCenter({ name: "Shivajinagar, Pune", lat: 18.5308, lng: 73.8475 });
-    } else if (safePage === "intercity") {
-      setPickup({ lat: 18.5308, lng: 73.8475, name: "Shivajinagar, Pune" });
-      setDropoff({ lat: 19.0653, lng: 72.8682, name: "Bandra Kurla Complex (BKC)" });
-      setCenter({ name: "Lonavala", lat: 18.7546, lng: 73.4062 });
-    }
   };
+
+  useEffect(() => {
+    if (pickup) localStorage.setItem("rs_last_pickup", JSON.stringify(pickup));
+  }, [pickup]);
+
+  useEffect(() => {
+    if (dropoff) localStorage.setItem("rs_last_dropoff", JSON.stringify(dropoff));
+  }, [dropoff]);
 
   useEffect(() => {
     localStorage.setItem("rs_theme", theme);
@@ -299,9 +316,10 @@ export default function App() {
   };
 
   const matchedRides = useMemo(() => {
+    if (!pickup && !dropoff) return [];
     return rides
       .filter((r) => {
-        if (r.id === "live-car" || r.id === "live-bike") return true;
+        if (r.id === "live-car" || r.id === "live-bike") return Boolean(pickup && dropoff);
         if (activePage === "intracity") return r.distanceKm <= 50;
         if (activePage === "intercity") return r.distanceKm > 35;
         return true;
@@ -368,7 +386,14 @@ export default function App() {
   const isRideFinderPage = activePage === "intracity" || activePage === "intercity";
 
   return (
-    <div className={`min-h-screen flex flex-col transition-colors ${shellClass}`}>
+    <div className={`min-h-screen flex flex-col transition-colors relative overflow-x-hidden ${shellClass}`}>
+      {/* Motion Moving Background Orbs */}
+      <div className="pointer-events-none fixed inset-0 overflow-hidden z-0">
+        <div className="animate-orb-1 absolute -top-24 -left-24 h-96 w-96 rounded-full bg-emerald-500/10 blur-3xl" />
+        <div className="animate-orb-2 absolute bottom-0 -right-24 h-[28rem] w-[28rem] rounded-full bg-sky-500/10 blur-3xl" />
+      </div>
+
+      <div className="relative z-10 flex flex-col flex-1">
       <Navbar
         activePage={activePage}
         onNavigate={navigate}
@@ -540,8 +565,8 @@ export default function App() {
             <LocationSearchPanel
               t={t}
               isDark={isDark}
-              pickupLabel={pickup.name}
-              dropoffLabel={dropoff.name}
+              pickupLabel={pickup?.name || ""}
+              dropoffLabel={dropoff?.name || ""}
               corridorKm={corridorKm}
               onCorridorKmChange={setCorridorKm}
               onSelectPickup={(p) => {
@@ -611,24 +636,27 @@ export default function App() {
               </button>
             </div>
 
-            {/* Temple & Travel Quick Destinations */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-semibold opacity-70 mr-1">🛕 Temples & Travel:</span>
-              {TEMPLE_SHORTCUTS.map((tpl) => (
-                <button
-                  key={tpl.label}
-                  type="button"
-                  onClick={() => {
-                    const dest = { name: tpl.name, lat: tpl.lat, lng: tpl.lng };
-                    setDropoff(dest);
-                    setCenter(dest);
-                    setStatusBanner(`Destination set to ${tpl.name}`);
-                  }}
-                  className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-500 hover:bg-amber-500/20 transition"
-                >
-                  {tpl.label}
-                </button>
-              ))}
+            {/* Horizontal Scrolling Temple & Travel Cards */}
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-semibold opacity-75">🛕 {t.templesTravel || "Temples & Travel"}</div>
+              <div className="flex gap-2 overflow-x-auto snap-x snap-mandatory pb-1.5 no-scrollbar">
+                {TEMPLE_SHORTCUTS.map((tpl) => (
+                  <button
+                    key={tpl.label}
+                    type="button"
+                    onClick={() => {
+                      const dest = { name: tpl.name, lat: tpl.lat, lng: tpl.lng };
+                      setDropoff(dest);
+                      setCenter(dest);
+                      setStatusBanner(`Destination set to ${tpl.name}`);
+                    }}
+                    className={`min-w-[140px] snap-start rounded-2xl border p-2.5 text-left transition hover:border-amber-500/60 ${cardClass}`}
+                  >
+                    <div className="text-xs font-bold text-amber-500 truncate">{tpl.label}</div>
+                    <div className="text-[10px] opacity-65 truncate mt-0.5">{tpl.name}</div>
+                  </button>
+                ))}
+              </div>
             </div>
 
             {statusBanner && (
@@ -641,13 +669,18 @@ export default function App() {
               <ActiveRideSafety ride={activeRide} onEndRide={() => setActiveRide(null)} />
             )}
 
-            {/* Ride List */}
-            <div className="space-y-2.5 overflow-y-auto max-h-[480px] pr-1">
+            {/* Ride List / Horizontal & Vertical Cards */}
+            {matchedRides.length === 0 ? (
+              <div className={`rounded-2xl border p-6 text-center text-xs opacity-75 backdrop-blur-md ${cardClass}`}>
+                {t.typeLocationPrompt || "Type your Pickup & Drop-off locations above (or tap the map) to find live corridor rides."}
+              </div>
+            ) : (
+            <div className="flex lg:flex-col gap-3 overflow-x-auto lg:overflow-x-visible lg:overflow-y-auto lg:max-h-[480px] snap-x snap-mandatory pb-2 lg:pr-1 no-scrollbar">
               {matchedRides.map((ride) => (
                 <div
                   key={ride.id}
                   onClick={() => setSelectedRide(ride)}
-                  className={`cursor-pointer rounded-2xl border p-3.5 transition ${
+                  className={`min-w-[290px] lg:min-w-0 snap-start cursor-pointer rounded-2xl border p-3.5 transition backdrop-blur-md ${
                     selectedRide?.id === ride.id
                       ? "border-emerald-500 ring-1 ring-emerald-500/40 " + cardClass
                       : cardClass
@@ -714,6 +747,7 @@ export default function App() {
                 </div>
               ))}
             </div>
+            )}
           </section>
         </main>
       )}
@@ -754,6 +788,7 @@ export default function App() {
           setStatusBanner("Route published & saved to database!");
         }}
       />
+      </div>
     </div>
   );
 }
