@@ -19,7 +19,7 @@ import ActiveRideSafety from "./components/ActiveRideSafety";
 import LocationSearchPanel from "./components/LocationSearchPanel";
 import IntroPage from "./pages/IntroPage";
 import ProfilePage from "./pages/ProfilePage";
-import { MAHARASHTRA_PLACES, MAHARASHTRA_SEED_RIDES } from "./data/maharashtraGeo";
+import { MAHARASHTRA_PLACES, MAHARASHTRA_SEED_RIDES, TEMPLE_SHORTCUTS } from "./data/maharashtraGeo";
 import { TRANSLATIONS } from "./i18n/translations";
 import { db } from "./utils/database";
 import {
@@ -45,7 +45,7 @@ export default function App() {
   });
   const [theme, setTheme] = useState(() => localStorage.getItem("rs_theme") || "dark");
   const [lang, setLang] = useState(() => localStorage.getItem("rs_lang") || "en");
-  const isDark = theme === "dark";
+  const isDark = theme === "dark" || theme === "forest";
   const t = TRANSLATIONS[lang] || TRANSLATIONS.en;
 
   const [rides, setRides] = useState(MAHARASHTRA_SEED_RIDES);
@@ -263,13 +263,25 @@ export default function App() {
     setVehicleFilter(parsed.vehicleType);
     setWomenOnlyFilter(parsed.womenOnly);
     setFreeOnlyFilter(parsed.freeOnly);
+
+    if (parsed.originPlace) {
+      const orig = { lat: parsed.originPlace.lat, lng: parsed.originPlace.lng, name: parsed.originPlace.name };
+      setPickup(orig);
+      setCenter(orig);
+    }
+    if (parsed.destPlace) {
+      const dest = { lat: parsed.destPlace.lat, lng: parsed.destPlace.lng, name: parsed.destPlace.name };
+      setDropoff(dest);
+      if (!parsed.originPlace) setCenter(dest);
+    }
+
     if (parsed.intent === "offer") {
       handleOpenPublish();
     } else {
       setStatusBanner(
-        `Matched: ${parsed.vehicleType.toUpperCase()} • ${
-          parsed.womenOnly ? "Women-Only • " : ""
-        }Departing in ${parsed.departureMins}m`
+        `Searched: ${parsed.originPlace?.name || pickup.name} → ${
+          parsed.destPlace?.name || dropoff.name
+        } • ${parsed.vehicleType.toUpperCase()}`
       );
     }
   };
@@ -300,7 +312,8 @@ export default function App() {
       .map((r) => ({
         ...r,
         matchInfo: matchPassengerToPolyline(r.polyline, pickup, dropoff, corridorKm * 1000),
-      }));
+      }))
+      .filter((r) => r.id === "live-car" || r.id === "live-bike" || r.matchInfo.matched);
   }, [rides, activePage, vehicleFilter, womenOnlyFilter, freeOnlyFilter, pickup, dropoff, corridorKm]);
 
   const handleOpenPublish = () => {
@@ -335,10 +348,22 @@ export default function App() {
     setStatusBanner("Logged out. Please Login or Register to book or add rides.");
   };
 
-  const shellClass = isDark ? "bg-slate-950 text-slate-100" : "bg-slate-50 text-slate-900";
-  const cardClass = isDark
-    ? "border-slate-800 bg-slate-900/75 text-slate-100"
-    : "border-slate-200 bg-white text-slate-900 shadow-sm";
+  const shellClass =
+    theme === "saffron"
+      ? "bg-amber-50 text-amber-950"
+      : theme === "forest"
+      ? "bg-emerald-950 text-emerald-50"
+      : isDark
+      ? "bg-slate-950 text-slate-100"
+      : "bg-slate-50 text-slate-900";
+  const cardClass =
+    theme === "saffron"
+      ? "border-amber-200 bg-white text-amber-950 shadow-sm"
+      : theme === "forest"
+      ? "border-emerald-800 bg-emerald-900/60 text-emerald-50"
+      : isDark
+      ? "border-slate-800 bg-slate-900/75 text-slate-100"
+      : "border-slate-200 bg-white text-slate-900 shadow-sm";
 
   const isRideFinderPage = activePage === "intracity" || activePage === "intercity";
 
@@ -347,8 +372,8 @@ export default function App() {
       <Navbar
         activePage={activePage}
         onNavigate={navigate}
-        isDark={isDark}
-        onToggleTheme={() => setTheme(isDark ? "light" : "dark")}
+        theme={theme}
+        onChangeTheme={setTheme}
         lang={lang}
         onChangeLang={setLang}
         t={t}
@@ -440,10 +465,27 @@ export default function App() {
                 userRoutePolyline={userRoute?.polyline}
                 selectedRide={selectedRide}
                 liveGps={liveGps}
-                theme={theme}
+                theme={isDark ? "dark" : "light"}
                 onMapClick={handleMapClick}
               />
             </div>
+
+            {userRoute && (
+              <div className={`rounded-2xl border px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs ${cardClass}`}>
+                <div>
+                  <span className="font-bold text-emerald-500">{userRoute.distanceKm} km</span> •{" "}
+                  <span className="font-semibold">{userRoute.durationMin} min</span>
+                  {userRoute.streets?.length > 0 && (
+                    <span className="opacity-75 ml-2">
+                      Via {userRoute.streets.slice(0, 3).join(" → ")}
+                    </span>
+                  )}
+                </div>
+                <span className="rounded-lg bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-500">
+                  OSRM Live Corridor
+                </span>
+              </div>
+            )}
           </section>
 
           {/* Controls & Ride List Column */}
@@ -567,6 +609,26 @@ export default function App() {
               >
                 {t.freeRides}
               </button>
+            </div>
+
+            {/* Temple & Travel Quick Destinations */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold opacity-70 mr-1">🛕 Temples & Travel:</span>
+              {TEMPLE_SHORTCUTS.map((tpl) => (
+                <button
+                  key={tpl.label}
+                  type="button"
+                  onClick={() => {
+                    const dest = { name: tpl.name, lat: tpl.lat, lng: tpl.lng };
+                    setDropoff(dest);
+                    setCenter(dest);
+                    setStatusBanner(`Destination set to ${tpl.name}`);
+                  }}
+                  className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-500 hover:bg-amber-500/20 transition"
+                >
+                  {tpl.label}
+                </button>
+              ))}
             </div>
 
             {statusBanner && (
