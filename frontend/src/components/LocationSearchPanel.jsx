@@ -37,7 +37,9 @@ export default function LocationSearchPanel({
 
   const activeQuery = activeField === "pickup" ? pQuery : activeField === "dropoff" ? dQuery : "";
 
-  // Mode-aware local suggestions: Intracity prioritizes nearby local areas; Intercity prioritizes cities, temples & highways
+  // Mode-aware local suggestions:
+  // - "intercity" (Inside City): local neighborhoods near userLocation
+  // - "intracity" (City <-> Taluka/City): regional cities & talukas
   const localMatches = activeQuery.trim()
     ? MAHARASHTRA_PLACES.filter(
         (p) =>
@@ -45,15 +47,15 @@ export default function LocationSearchPanel({
           p.district.toLowerCase().includes(activeQuery.toLowerCase())
       )
         .filter((p) =>
-          mode === "intercity"
-            ? p.type === "City" || p.type === "Metro" || p.type === "District HQ" || p.type === "Interstate" || p.type === "Hill Station"
+          mode === "intracity"
+            ? p.type === "City" || p.type === "Metro" || p.type === "District HQ" || p.type === "Taluka" || p.type === "Interstate"
             : true
         )
         .sort((a, b) => {
           if (!userLocation) return 0;
           const da = haversineMeters(userLocation, a);
           const db = haversineMeters(userLocation, b);
-          return mode === "intracity" ? da - db : 0;
+          return mode === "intercity" ? da - db : 0;
         })
         .slice(0, 6)
     : [];
@@ -62,10 +64,10 @@ export default function LocationSearchPanel({
     if (!q || q.trim().length < 3) return;
     try {
       const bias =
-        mode === "intracity" && userLocation
+        mode === "intercity" && userLocation
           ? `&viewbox=${userLocation.lng - 0.35},${userLocation.lat + 0.35},${userLocation.lng + 0.35},${userLocation.lat - 0.35}`
           : "";
-      const suffix = mode === "intracity" ? ", Maharashtra, India" : " city, Maharashtra, India";
+      const suffix = mode === "intercity" ? ", Maharashtra, India" : " city, Maharashtra, India";
       const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=in&limit=4${bias}&q=${encodeURIComponent(
         q + suffix
       )}`;
@@ -75,8 +77,8 @@ export default function LocationSearchPanel({
       setRemoteResults(
         data.map((item) => ({
           name: item.display_name.split(",").slice(0, 2).join(", "),
-          district: mode === "intracity" ? "Local" : "Intercity",
-          type: mode === "intracity" ? "Street/Area" : "City",
+          district: mode === "intercity" ? "Inside City" : "City/Taluka",
+          type: mode === "intercity" ? "Local Area" : "City",
           lat: Number(item.lat),
           lng: Number(item.lon),
         }))
