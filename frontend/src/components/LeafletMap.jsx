@@ -1,10 +1,10 @@
 import { useEffect, useRef } from "react";
-import * as LModule from "leaflet";
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
 
 /**
- * Interactive Leaflet Map Component
- * Uses bundled Leaflet 2.0 (window.L) with ES module fallback, ResizeObserver auto-invalidation,
- * Dark & Light tile layers, OSRM street polylines, and live GPS markers.
+ * Cross-device Interactive Leaflet Map
+ * Uses bundled Leaflet + CSS directly via Vite so it works reliably on every mobile, tablet, and desktop browser.
  */
 export default function LeafletMap({
   center,
@@ -28,46 +28,27 @@ export default function LeafletMap({
   }, [onMapClick]);
 
   useEffect(() => {
-    const Leaflet = window.L || LModule;
-    if (!containerRef.current || mapRef.current || !Leaflet) return;
+    if (!containerRef.current || mapRef.current) return;
 
-    const MapClass = Leaflet.LeafletMap || Leaflet.Map || Leaflet.map;
-    const TileClass = Leaflet.TileLayer || Leaflet.tileLayer;
-    const ZoomClass = Leaflet.ZoomControl || Leaflet.control?.zoom;
-    const LayerGroupClass = Leaflet.LayerGroup || Leaflet.layerGroup;
-
-    const map = typeof MapClass === "function" && MapClass.prototype?.setView
-      ? new MapClass(containerRef.current, {
-          center: [center.lat, center.lng],
-          zoom: 11,
-          zoomControl: false,
-        })
-      : Leaflet.map(containerRef.current, {
-          center: [center.lat, center.lng],
-          zoom: 11,
-          zoomControl: false,
-        });
+    const map = L.map(containerRef.current, {
+      center: [center.lat, center.lng],
+      zoom: 11,
+      zoomControl: false,
+    });
 
     const tileUrl =
       theme === "dark"
         ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
         : "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 
-    const tile =
-      typeof TileClass === "function" && TileClass.prototype?.addTo
-        ? new TileClass(tileUrl, { attribution: "&copy; OpenStreetMap contributors", maxZoom: 19 })
-        : Leaflet.tileLayer(tileUrl, { attribution: "&copy; OpenStreetMap contributors", maxZoom: 19 });
-    tile.addTo(map);
+    const tile = L.tileLayer(tileUrl, {
+      attribution: "&copy; OpenStreetMap contributors",
+      maxZoom: 19,
+    }).addTo(map);
 
-    if (ZoomClass && ZoomClass.prototype?.addTo) {
-      new ZoomClass({ position: "bottomright" }).addTo(map);
-    }
+    L.control.zoom({ position: "bottomright" }).addTo(map);
 
-    const layerGroup =
-      typeof LayerGroupClass === "function" && LayerGroupClass.prototype?.addTo
-        ? new LayerGroupClass().addTo(map)
-        : Leaflet.layerGroup().addTo(map);
-
+    const layerGroup = L.layerGroup().addTo(map);
     mapRef.current = map;
     tileRef.current = tile;
     layersRef.current = layerGroup;
@@ -81,16 +62,14 @@ export default function LeafletMap({
     const ro = new ResizeObserver(() => {
       try {
         map.invalidateSize();
-      } catch {
-        // ignore during unmount
-      }
+      } catch {}
     });
     ro.observe(containerRef.current);
     setTimeout(() => {
       try {
         map.invalidateSize();
       } catch {}
-    }, 200);
+    }, 150);
 
     return () => {
       ro.disconnect();
@@ -101,7 +80,6 @@ export default function LeafletMap({
     };
   }, []);
 
-  // Pan map immediately whenever user explicitly changes center (e.g. District selector or GPS)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !center) return;
@@ -110,11 +88,9 @@ export default function LeafletMap({
     } catch {}
   }, [center]);
 
-  // Switch tile layer cleanly when theme toggles
   useEffect(() => {
-    const Leaflet = window.L || LModule;
     const map = mapRef.current;
-    if (!map || !Leaflet) return;
+    if (!map) return;
     if (tileRef.current) {
       try {
         map.removeLayer(tileRef.current);
@@ -124,35 +100,21 @@ export default function LeafletMap({
       theme === "dark"
         ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
         : "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
-    const TileClass = Leaflet.TileLayer || Leaflet.tileLayer;
-    const tile =
-      typeof TileClass === "function" && TileClass.prototype?.addTo
-        ? new TileClass(tileUrl, { attribution: "&copy; OpenStreetMap contributors", maxZoom: 19 })
-        : Leaflet.tileLayer(tileUrl, { attribution: "&copy; OpenStreetMap contributors", maxZoom: 19 });
-    tile.addTo(map);
-    tileRef.current = tile;
+    tileRef.current = L.tileLayer(tileUrl, {
+      attribution: "&copy; OpenStreetMap contributors",
+      maxZoom: 19,
+    }).addTo(map);
   }, [theme]);
 
   useEffect(() => {
-    const Leaflet = window.L || LModule;
     const map = mapRef.current;
     const layers = layersRef.current;
-    if (!map || !layers || !Leaflet) return;
+    if (!map || !layers) return;
 
     layers.clearLayers();
 
-    const makeCircle = (latlng, opts) =>
-      Leaflet.CircleMarker?.prototype?.addTo
-        ? new Leaflet.CircleMarker(latlng, opts)
-        : Leaflet.circleMarker(latlng, opts);
-
-    const makePoly = (latlngs, opts) =>
-      Leaflet.Polyline?.prototype?.addTo
-        ? new Leaflet.Polyline(latlngs, opts)
-        : Leaflet.polyline(latlngs, opts);
-
     if (userLocation) {
-      makeCircle([userLocation.lat, userLocation.lng], {
+      L.circleMarker([userLocation.lat, userLocation.lng], {
         radius: 9,
         color: "#38bdf8",
         fillColor: "#0ea5e9",
@@ -164,7 +126,7 @@ export default function LeafletMap({
     }
 
     if (pickup) {
-      makeCircle([pickup.lat, pickup.lng], {
+      L.circleMarker([pickup.lat, pickup.lng], {
         radius: 8,
         color: "#10b981",
         fillColor: "#10b981",
@@ -176,7 +138,7 @@ export default function LeafletMap({
     }
 
     if (dropoff) {
-      makeCircle([dropoff.lat, dropoff.lng], {
+      L.circleMarker([dropoff.lat, dropoff.lng], {
         radius: 8,
         color: "#f43f5e",
         fillColor: "#f43f5e",
@@ -189,7 +151,7 @@ export default function LeafletMap({
 
     if (userRoutePolyline?.length >= 2) {
       const userLatLngs = userRoutePolyline.map((p) => [p.lat, p.lng]);
-      makePoly(userLatLngs, {
+      L.polyline(userLatLngs, {
         color: "#38bdf8",
         weight: 4,
         dashArray: "8, 8",
@@ -200,38 +162,32 @@ export default function LeafletMap({
     try {
       if (selectedRide?.polyline?.length >= 2) {
         const latlngs = selectedRide.polyline.map((p) => [p.lat, p.lng]);
-        makePoly(latlngs, {
+        L.polyline(latlngs, {
           color: "#10b981",
           weight: 5,
           opacity: 0.92,
         }).addTo(layers);
 
-        makePoly(latlngs, {
+        L.polyline(latlngs, {
           color: "#34d399",
           weight: 20,
           opacity: 0.14,
         }).addTo(layers);
 
-        const bounds = Leaflet.LatLngBounds
-          ? new Leaflet.LatLngBounds(latlngs)
-          : Leaflet.latLngBounds(latlngs);
-        map.fitBounds(bounds, { padding: [45, 45], maxZoom: 13 });
+        map.fitBounds(L.latLngBounds(latlngs), { padding: [40, 40], maxZoom: 13 });
       } else if (pickup && dropoff && (pickup.lat !== dropoff.lat || pickup.lng !== dropoff.lng)) {
-        const pts = [
-          [pickup.lat, pickup.lng],
-          [dropoff.lat, dropoff.lng],
-        ];
-        const bounds = Leaflet.LatLngBounds
-          ? new Leaflet.LatLngBounds(pts)
-          : Leaflet.latLngBounds(pts);
-        map.fitBounds(bounds, { padding: [55, 55], maxZoom: 13 });
+        map.fitBounds(
+          L.latLngBounds([
+            [pickup.lat, pickup.lng],
+            [dropoff.lat, dropoff.lng],
+          ]),
+          { padding: [50, 50], maxZoom: 13 }
+        );
       }
-    } catch {
-      // Safe fallback if bounds are degenerate
-    }
+    } catch {}
 
     if (liveGps) {
-      makeCircle([liveGps.lat, liveGps.lng], {
+      L.circleMarker([liveGps.lat, liveGps.lng], {
         radius: 10,
         color: "#fbbf24",
         fillColor: "#f59e0b",
@@ -246,8 +202,7 @@ export default function LeafletMap({
   return (
     <div
       ref={containerRef}
-      className="w-full h-[480px] lg:h-[640px] rounded-2xl overflow-hidden relative z-0"
-      style={{ width: "100%", height: "540px" }}
+      className="w-full h-[360px] sm:h-[460px] lg:h-[600px] rounded-2xl overflow-hidden relative z-0"
     />
   );
 }
