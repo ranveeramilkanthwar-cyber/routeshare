@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ShieldCheck, Smartphone, Camera, FileCheck2, X, UserPlus, LogIn } from "lucide-react";
 import { db } from "../utils/database";
 
@@ -13,8 +13,44 @@ export default function OtpKycModal({ t, open, onClose, user, onAuthenticated })
   const [otpInput, setOtpInput] = useState("");
   const [docType, setDocType] = useState("Driving License");
   const [docNumber, setDocNumber] = useState("MH1220220048192");
+  const [vehicleRc, setVehicleRc] = useState("MH-12-RS-2026");
   const [selfieCaptured, setSelfieCaptured] = useState(false);
+  const [cameraActive, setCameraActive] = useState(false);
   const [error, setError] = useState("");
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((tr) => tr.stop());
+      }
+    };
+  }, []);
+
+  const handleCaptureSelfie = async () => {
+    if (cameraActive && streamRef.current) {
+      streamRef.current.getTracks().forEach((tr) => tr.stop());
+      streamRef.current = null;
+      setCameraActive(false);
+      setSelfieCaptured(true);
+      return;
+    }
+    if (navigator.mediaDevices?.getUserMedia) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
+        streamRef.current = stream;
+        setCameraActive(true);
+        setTimeout(() => {
+          if (videoRef.current) videoRef.current.srcObject = stream;
+        }, 80);
+        return;
+      } catch {
+        // Fallback if camera permission denied / unavailable
+      }
+    }
+    setSelfieCaptured(true);
+  };
 
   if (!open) return null;
 
@@ -72,6 +108,7 @@ export default function OtpKycModal({ t, open, onClose, user, onAuthenticated })
       selfieMatched: true,
       docType,
       docNumber,
+      vehicleRc,
       createdAt: new Date().toISOString(),
     };
     await db.saveUser(profile);
@@ -234,16 +271,36 @@ export default function OtpKycModal({ t, open, onClose, user, onAuthenticated })
               </div>
             </div>
 
+            <div>
+              <label className="block text-xs text-slate-300 mb-1">Vehicle RC (Optional for Passengers)</label>
+              <input
+                value={vehicleRc}
+                onChange={(e) => setVehicleRc(e.target.value)}
+                placeholder="MH-12-AB-1234"
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white outline-none"
+              />
+            </div>
+
+            {cameraActive && (
+              <div className="rounded-xl overflow-hidden border border-emerald-500/50 bg-black">
+                <video ref={videoRef} autoPlay playsInline muted className="w-full h-36 object-cover" />
+              </div>
+            )}
+
             <button
               type="button"
-              onClick={() => setSelfieCaptured(true)}
+              onClick={handleCaptureSelfie}
               className={`w-full flex items-center justify-center gap-2 rounded-xl border py-2.5 text-xs font-medium transition ${
                 selfieCaptured
                   ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-300"
                   : "border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-500"
               }`}
             >
-              {selfieCaptured ? (
+              {cameraActive ? (
+                <>
+                  <Camera className="w-4 h-4 text-emerald-400" /> Snap & Match Live Selfie
+                </>
+              ) : selfieCaptured ? (
                 <>
                   <FileCheck2 className="w-4 h-4" /> {t.selfieMatchedMsg}
                 </>
