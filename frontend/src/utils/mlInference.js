@@ -109,8 +109,41 @@ export function predictFuelCapGpu({
   return Math.max(10, Math.round(out));
 }
 
+import { MAHARASHTRA_PLACES } from "../data/maharashtraGeo";
+
+export function resolvePlaceFromText(text) {
+  const clean = String(text || "").trim().toLowerCase();
+  if (!clean) return null;
+  return (
+    MAHARASHTRA_PLACES.find((p) => p.name.toLowerCase() === clean) ||
+    MAHARASHTRA_PLACES.find((p) => p.name.toLowerCase().includes(clean)) ||
+    MAHARASHTRA_PLACES.find((p) => p.district.toLowerCase().includes(clean)) ||
+    null
+  );
+}
+
 export function parseNaturalLanguageRideLocal(query) {
-  const lower = String(query || "").toLowerCase();
+  const raw = String(query || "").trim();
+  const lower = raw.toLowerCase();
+
+  let originText = "";
+  let destText = "";
+  const fromTo = /(?:from\s+)?([a-z\s]+?)\s+(?:to|->|→)\s+([a-z\s]+?)(?:\s+in|\s+at|\s+with|,|$)/i.exec(raw);
+  const leavingFor = /leaving\s+([a-z\s]+?)\s+for\s+([a-z\s]+?)(?:\s+in|\s+at|\s+with|,|$)/i.exec(raw);
+  const onlyTo = /(?:to|for)\s+([a-z\s]+?)(?:\s+in|\s+at|\s+with|,|$)/i.exec(raw);
+
+  if (leavingFor) {
+    originText = leavingFor[1].trim();
+    destText = leavingFor[2].trim();
+  } else if (fromTo) {
+    originText = fromTo[1].trim();
+    destText = fromTo[2].trim();
+  } else if (onlyTo) {
+    destText = onlyTo[1].trim();
+  } else {
+    destText = raw;
+  }
+
   return {
     intent:
       lower.includes("leaving") || lower.includes("spare") || lower.includes("offer")
@@ -130,5 +163,7 @@ export function parseNaturalLanguageRideLocal(query) {
     departureMins: /(\d+)\s*min/.exec(lower)?.[1]
       ? Number(/(\d+)\s*min/.exec(lower)[1])
       : 15,
+    originPlace: resolvePlaceFromText(originText),
+    destPlace: resolvePlaceFromText(destText),
   };
 }
