@@ -1,0 +1,9 @@
+{
+  "total_dataset_rows": 10000000,
+  "dataset_size_mb": 352.3,
+  "generation_seconds": 34.89,
+  "gpu_train_rows": 1500000,
+  "gpu_train_seconds": 8.09,
+  "val_mae_inr": 0.56,
+  "engine": "XGBoost CUDA (RTX 5050)"
+}
