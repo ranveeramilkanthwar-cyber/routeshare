@@ -20,13 +20,8 @@ import ProfilePage from "./pages/ProfilePage";
 import { MAHARASHTRA_PLACES, MAHARASHTRA_SEED_RIDES, TEMPLE_SHORTCUTS } from "./data/maharashtraGeo";
 import { TRANSLATIONS } from "./i18n/translations";
 import { db } from "./utils/database";
-import {
-  calculateMaxFuelCapInr,
-  fetchOsrmRoute,
-  formatClockTiming,
-  haversineMeters,
-  matchPassengerToPolyline,
-} from "./utils/spatial";
+import { calculateMaxFuelCapInr, fetchOsrmRoute, haversineMeters, matchPassengerToPolyline } from "./utils/spatial";
+import { generateVariedCorridorRides } from "./utils/rideGenerator";
 
 const DEFAULT_PREFS = [
   { label: "Home", short: "Pune", name: "Shivajinagar, Pune", lat: 18.5308, lng: 73.8475 },
@@ -159,69 +154,16 @@ export default function App() {
       const route = await fetchOsrmRoute(pickup, dropoff);
       if (cancelled) return;
       setUserRoute(route);
-      const timing = formatClockTiming(10, route.durationMin);
-      const capCar = calculateMaxFuelCapInr({ distanceKm: route.distanceKm, vehicleType: "car", seats: 2 });
-      const capBike = calculateMaxFuelCapInr({ distanceKm: route.distanceKm, vehicleType: "bike", seats: 1 });
+      const dynamicRides = generateVariedCorridorRides({ pickup, dropoff, route, count: 4 });
 
       setRides((prev) => {
-        const customCar = {
-          id: "live-car",
-          driverName: "Omkar Deshpande",
-          driverGender: "male",
-          verifiedKyc: true,
-          selfieMatched: true,
-          rating: 4.96,
-          vehicleType: "car",
-          vehicleModel: "Maruti Baleno",
-          plateNumber: "MH-12-RS-9102",
-          originName: pickup.name || "Selected Pickup",
-          destName: dropoff.name || "Selected Drop-off",
-          corridorTag: route.streets?.[0] ? `Via ${route.streets[0]}` : "OSRM Live",
-          departureTime: `${timing.depStr} → ${timing.arrStr} (${route.durationMin}m)`,
-          seatsAvailable: 2,
-          totalSeats: 3,
-          isFree: false,
-          priceInr: capCar.maxAllowedShareInr,
-          commercialFareInr: capCar.commercialFareInr,
-          womenOnly: false,
-          distanceKm: route.distanceKm,
-          boardingPin: "5192",
-          polyline: route.polyline,
-        };
-        const customBike = {
-          id: "live-bike",
-          driverName: "Tejaswini Kulkarni",
-          driverGender: "female",
-          verifiedKyc: true,
-          selfieMatched: true,
-          rating: 4.99,
-          vehicleType: "bike",
-          vehicleModel: "TVS iQube EV",
-          plateNumber: "MH-14-EV-4420",
-          originName: pickup.name || "Selected Pickup",
-          destName: dropoff.name || "Selected Drop-off",
-          corridorTag: route.streets?.[1] ? `Via ${route.streets[1]}` : "OSRM Street",
-          departureTime: `${timing.depStr} → ${timing.arrStr} (${route.durationMin}m)`,
-          seatsAvailable: 1,
-          totalSeats: 1,
-          isFree: false,
-          priceInr: capBike.maxAllowedShareInr,
-          commercialFareInr: capBike.commercialFareInr,
-          womenOnly: true,
-          distanceKm: route.distanceKm,
-          boardingPin: "8043",
-          polyline: route.polyline,
-        };
-        const base = prev.filter((r) => r.id !== "live-car" && r.id !== "live-bike");
-        return [customCar, customBike, ...base];
+        const base = prev.filter((r) => !r.isDynamic);
+        return [...dynamicRides, ...base];
       });
 
-      setSelectedRide({
-        id: "live-car",
-        polyline: route.polyline,
-        originName: pickup.name,
-        destName: dropoff.name,
-      });
+      if (dynamicRides[0]) {
+        setSelectedRide(dynamicRides[0]);
+      }
     }
     syncRoute();
     return () => {
@@ -281,7 +223,7 @@ export default function App() {
 
     return rides
       .filter((r) => {
-        if (r.id === "live-car" || r.id === "live-bike") return Boolean(pickup && dropoff);
+        if (r.isDynamic) return Boolean(pickup && dropoff);
         if (activePage === "intracity") return r.distanceKm <= 50;
         if (activePage === "intercity") return r.distanceKm > 35;
         return true;
@@ -302,7 +244,7 @@ export default function App() {
         return { ...r, distFromUserKm, matchInfo };
       })
       .filter((r) => {
-        if (r.id === "live-car" || r.id === "live-bike") return true;
+        if (r.isDynamic) return true;
         if (pickup && dropoff) return r.matchInfo.matched;
         // When only userLocation or pickup is known, suggest rides near the user (within 60 km)
         return r.distFromUserKm !== null ? r.distFromUserKm <= 60 : true;
