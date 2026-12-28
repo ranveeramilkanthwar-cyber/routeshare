@@ -4,7 +4,7 @@ import { calculateMaxFuelCapInr, fetchOsrmRoute } from "../utils/spatial";
 import { resolvePlaceFromText } from "../utils/mlInference";
 import { predictFuelCapGpu } from "../utils/mlInference";
 
-export default function PublishRideModal({ open, onClose, onPublish, user, currentPickup, currentDropoff }) {
+export default function PublishRideModal({ t, open, onClose, onPublish, user, currentPickup, currentDropoff }) {
   const [originName, setOriginName] = useState(currentPickup?.name || "");
   const [destName, setDestName] = useState(currentDropoff?.name || "");
   const [vehicleType, setVehicleType] = useState("car");
@@ -83,7 +83,7 @@ export default function PublishRideModal({ open, onClose, onPublish, user, curre
     <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
       <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl text-slate-100">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-base font-bold text-white">Publish Your Route</h2>
+          <h2 className="text-base font-bold text-white">{t.publishTitle}</h2>
           <button onClick={onClose} className="text-slate-400 hover:text-white">
             <X className="w-5 h-5" />
           </button>
@@ -91,7 +91,7 @@ export default function PublishRideModal({ open, onClose, onPublish, user, curre
 
         <form onSubmit={handleSubmit} className="space-y-3">
           <div>
-            <label className="block text-xs text-slate-400 mb-1">Origin (Village / Taluka / City)</label>
+            <label className="block text-xs text-slate-400 mb-1">{t.originLabel}</label>
             <input
               required
               value={originName}
@@ -101,7 +101,7 @@ export default function PublishRideModal({ open, onClose, onPublish, user, curre
             />
           </div>
           <div>
-            <label className="block text-xs text-slate-400 mb-1">Destination</label>
+            <label className="block text-xs text-slate-400 mb-1">{t.destLabel}</label>
             <input
               required
               value={destName}
@@ -125,7 +125,7 @@ export default function PublishRideModal({ open, onClose, onPublish, user, curre
                   : "border-slate-700 bg-slate-950 text-slate-300"
               }`}
             >
-              <Car className="w-4 h-4" /> Car (4-Wheeler)
+              <Car className="w-4 h-4" /> {t.carLabel}
             </button>
             <button
               type="button"
@@ -140,13 +140,13 @@ export default function PublishRideModal({ open, onClose, onPublish, user, curre
                   : "border-slate-700 bg-slate-950 text-slate-300"
               }`}
             >
-              <Bike className="w-4 h-4" /> Bike (2-Wheeler)
+              <Bike className="w-4 h-4" /> {t.bikeLabel}
             </button>
           </div>
 
           <div className="grid grid-cols-3 gap-2">
             <div>
-              <label className="block text-xs text-slate-400 mb-1">Distance (km)</label>
+              <label className="block text-xs text-slate-400 mb-1">{t.distanceLabel}</label>
               <input
                 type="number"
                 min={1}
@@ -160,7 +160,7 @@ export default function PublishRideModal({ open, onClose, onPublish, user, curre
               />
             </div>
             <div>
-              <label className="block text-xs text-slate-400 mb-1">Spare Seats</label>
+              <label className="block text-xs text-slate-400 mb-1">{t.seatsLabel}</label>
               <input
                 type="number"
                 min={1}
@@ -174,7 +174,7 @@ export default function PublishRideModal({ open, onClose, onPublish, user, curre
               />
             </div>
             <div>
-              <label className="block text-xs text-slate-400 mb-1">Departure</label>
+              <label className="block text-xs text-slate-400 mb-1">{t.departureLabel}</label>
               <input
                 value={departureTime}
                 onChange={(e) => setDepartureTime(e.target.value)}
@@ -185,7 +185,7 @@ export default function PublishRideModal({ open, onClose, onPublish, user, curre
 
           <div className="rounded-xl bg-slate-950 border border-slate-800 p-3 space-y-2">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-300">Offer Free Community Ride (₹0)</span>
+              <span className="text-slate-300">{t.freeCommunityLabel}</span>
               <input
                 type="checkbox"
                 checked={isFree}
@@ -196,9 +196,9 @@ export default function PublishRideModal({ open, onClose, onPublish, user, curre
             {!isFree && (
               <div>
                 <div className="flex justify-between text-xs mb-1">
-                  <span className="text-slate-400">Fuel Share (INR)</span>
+                  <span className="text-slate-400">{t.fuelShareLabel}</span>
                   <span className="text-emerald-400 font-semibold">
-                    Max Cap: ₹{effectiveCap} (Cab: ₹{cap.commercialFareInr})
+                    {t.maxCapPrefix}: ₹{effectiveCap} (Cab: ₹{cap.commercialFareInr})
                   </span>
                 </div>
                 <input
@@ -210,7 +210,7 @@ export default function PublishRideModal({ open, onClose, onPublish, user, curre
                   className="w-full accent-emerald-500"
                 />
                 <div className="text-right text-xs font-bold text-white">
-                  ₹{activePrice} / seat (≤ 50% cap enforced)
+                  ₹{activePrice} {t.perSeatCapped}
                 </div>
               </div>
             )}
@@ -218,7 +218,7 @@ export default function PublishRideModal({ open, onClose, onPublish, user, curre
 
           <label className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-slate-300">
             <span className="flex items-center gap-1.5">
-              <Shield className="w-4 h-4 text-pink-400" /> Women-Only Ride Filter
+              <Shield className="w-4 h-4 text-pink-400" /> {t.womenOnlyOption}
             </span>
             <input
               type="checkbox"
@@ -233,7 +233,7 @@ export default function PublishRideModal({ open, onClose, onPublish, user, curre
             disabled={submitting}
             className="w-full rounded-xl bg-emerald-500 py-2.5 text-sm font-semibold text-slate-950 hover:bg-emerald-400 transition disabled:opacity-60"
           >
-            {submitting ? "Computing OSRM Route..." : "Publish Route Now"}
+            {submitting ? t.computingRouteBtn : t.publishNowBtn}
           </button>
         </form>
       </div>
