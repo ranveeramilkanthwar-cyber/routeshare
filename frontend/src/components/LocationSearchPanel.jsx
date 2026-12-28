@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { MapPin, Star, Search, SlidersHorizontal } from "lucide-react";
 import { MAHARASHTRA_PLACES } from "../data/maharashtraGeo";
 
@@ -14,8 +14,16 @@ export default function LocationSearchPanel({
   savedPrefs,
   onSavePref,
 }) {
-  const [pQuery, setPQuery] = useState(pickupLabel);
-  const [dQuery, setDQuery] = useState(dropoffLabel);
+  const [pQuery, setPQuery] = useState(pickupLabel || "");
+  const [dQuery, setDQuery] = useState(dropoffLabel || "");
+
+  useEffect(() => {
+    setPQuery(pickupLabel || "");
+  }, [pickupLabel]);
+
+  useEffect(() => {
+    setDQuery(dropoffLabel || "");
+  }, [dropoffLabel]);
   const [activeField, setActiveField] = useState(null); // 'pickup' | 'dropoff'
   const [remoteResults, setRemoteResults] = useState([]);
 
