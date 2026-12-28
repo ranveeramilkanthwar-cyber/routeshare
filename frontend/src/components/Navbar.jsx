@@ -19,8 +19,8 @@ import {
 export default function Navbar({
   activePage,
   onNavigate,
-  isDark,
-  onToggleTheme,
+  theme,
+  onChangeTheme,
   lang,
   onChangeLang,
   t,
@@ -39,9 +39,15 @@ export default function Navbar({
     { id: "profile", label: t.navProfile || "Profile", icon: User },
   ];
 
-  const headerClass = isDark
-    ? "border-slate-800/80 bg-slate-900/95 text-slate-100"
-    : "border-slate-200 bg-white/95 text-slate-900";
+  const isDark = theme === "dark" || theme === "forest";
+  const headerClass =
+    theme === "saffron"
+      ? "border-amber-200 bg-amber-50/95 text-amber-950"
+      : theme === "forest"
+      ? "border-emerald-900 bg-emerald-950/95 text-emerald-50"
+      : isDark
+      ? "border-slate-800/80 bg-slate-900/95 text-slate-100"
+      : "border-slate-200 bg-white/95 text-slate-900";
 
   const handleNav = (id) => {
     onNavigate(id);
@@ -115,17 +121,21 @@ export default function Navbar({
             </select>
           </div>
 
-          <button
-            onClick={onToggleTheme}
-            title="Toggle Dark / Light Theme"
-            className={`p-2 rounded-xl border transition ${
+          <select
+            value={theme}
+            onChange={(e) => onChangeTheme(e.target.value)}
+            title="Select Theme"
+            className={`rounded-xl border px-2 py-1.5 text-xs font-medium outline-none cursor-pointer ${
               isDark
-                ? "border-slate-700 bg-slate-950 text-amber-300 hover:bg-slate-800"
-                : "border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200"
+                ? "border-slate-700 bg-slate-950 text-amber-300"
+                : "border-slate-300 bg-slate-100 text-slate-800"
             }`}
           >
-            {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-          </button>
+            <option value="dark">🌙 Dark</option>
+            <option value="light">☀️ Light</option>
+            <option value="saffron">🛕 Temple</option>
+            <option value="forest">🌿 Eco</option>
+          </select>
 
           <button
             onClick={onOpenPublish}
