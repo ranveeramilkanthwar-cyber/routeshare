@@ -13,6 +13,7 @@ export default function OtpKycModal({ t, open, onClose, user, onAuthenticated })
   const [otpInput, setOtpInput] = useState("");
   const [docType, setDocType] = useState("Driving License");
   const [docNumber, setDocNumber] = useState("MH1220220048192");
+  const [docFileName, setDocFileName] = useState("");
   const [vehicleRc, setVehicleRc] = useState("MH-12-RS-2026");
   const [selfieCaptured, setSelfieCaptured] = useState(false);
   const [cameraActive, setCameraActive] = useState(false);
@@ -271,15 +272,30 @@ export default function OtpKycModal({ t, open, onClose, user, onAuthenticated })
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs text-slate-300 mb-1">Vehicle RC (Optional for Passengers)</label>
-              <input
-                value={vehicleRc}
-                onChange={(e) => setVehicleRc(e.target.value)}
-                placeholder="MH-12-AB-1234"
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white outline-none"
-              />
-            </div>
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Vehicle RC (Optional for Passengers)</label>
+                <input
+                  value={vehicleRc}
+                  onChange={(e) => setVehicleRc(e.target.value)}
+                  placeholder="MH-12-AB-1234"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Upload Gov ID / RC Photo</label>
+                <label className="flex items-center justify-center rounded-xl border border-dashed border-slate-700 bg-slate-950 px-2.5 py-2 text-[11px] text-slate-300 cursor-pointer hover:border-emerald-500/60 truncate">
+                  <span>{docFileName ? `✓ ${docFileName}` : "Upload ID / RC Image"}</span>
+                  <input
+                    type="file"
+                    accept="image/*,.pdf"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) setDocFileName(f.name);
+                    }}
+                  />
+                </label>
+              </div>
 
             {cameraActive && (
               <div className="rounded-xl overflow-hidden border border-emerald-500/50 bg-black">
