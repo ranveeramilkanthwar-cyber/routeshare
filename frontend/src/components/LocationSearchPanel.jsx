@@ -2,10 +2,13 @@ import { useEffect, useState } from "react";
 import { MapPin, Search, SlidersHorizontal, Star, Mic, Sparkles } from "lucide-react";
 import { MAHARASHTRA_PLACES } from "../data/maharashtraGeo";
 import { resolvePlaceFromText } from "../utils/mlInference";
+import { haversineMeters } from "../utils/spatial";
 
 export default function LocationSearchPanel({
   t,
+  mode, // 'intracity' | 'intercity'
   isDark,
+  userLocation,
   pickupLabel,
   dropoffLabel,
   corridorKm,
@@ -26,26 +29,45 @@ export default function LocationSearchPanel({
 
   useEffect(() => {
     setPQuery(pickupLabel || "");
-  }, [pickupLabel]);
+  }, [pickupLabel, mode]);
 
   useEffect(() => {
     setDQuery(dropoffLabel || "");
-  }, [dropoffLabel]);
+  }, [dropoffLabel, mode]);
 
   const activeQuery = activeField === "pickup" ? pQuery : activeField === "dropoff" ? dQuery : "";
+
+  // Mode-aware local suggestions: Intracity prioritizes nearby local areas; Intercity prioritizes cities, temples & highways
   const localMatches = activeQuery.trim()
     ? MAHARASHTRA_PLACES.filter(
         (p) =>
           p.name.toLowerCase().includes(activeQuery.toLowerCase()) ||
           p.district.toLowerCase().includes(activeQuery.toLowerCase())
-      ).slice(0, 6)
+      )
+        .filter((p) =>
+          mode === "intercity"
+            ? p.type === "City" || p.type === "Metro" || p.type === "District HQ" || p.type === "Temple" || p.type === "Interstate" || p.type === "Hill Station"
+            : true
+        )
+        .sort((a, b) => {
+          if (!userLocation) return 0;
+          const da = haversineMeters(userLocation, a);
+          const db = haversineMeters(userLocation, b);
+          return mode === "intracity" ? da - db : 0;
+        })
+        .slice(0, 6)
     : [];
 
   const handleNominatimSearch = async (q) => {
     if (!q || q.trim().length < 3) return;
     try {
-      const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=in&limit=4&q=${encodeURIComponent(
-        q + ", Maharashtra, India"
+      const bias =
+        mode === "intracity" && userLocation
+          ? `&viewbox=${userLocation.lng - 0.35},${userLocation.lat + 0.35},${userLocation.lng + 0.35},${userLocation.lat - 0.35}`
+          : "";
+      const suffix = mode === "intracity" ? ", Maharashtra, India" : " city, Maharashtra, India";
+      const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=in&limit=4${bias}&q=${encodeURIComponent(
+        q + suffix
       )}`;
       const res = await fetch(url);
       if (!res.ok) return;
@@ -53,8 +75,8 @@ export default function LocationSearchPanel({
       setRemoteResults(
         data.map((item) => ({
           name: item.display_name.split(",").slice(0, 2).join(", "),
-          district: "OSM",
-          type: "Road/Village",
+          district: mode === "intracity" ? "Local" : "Intercity",
+          type: mode === "intracity" ? "Street/Area" : "City",
           lat: Number(item.lat),
           lng: Number(item.lon),
         }))
@@ -126,7 +148,7 @@ export default function LocationSearchPanel({
               handleNominatimSearch(e.target.value);
             }}
             onKeyDown={(e) => handleKeyDown(e, "pickup")}
-            placeholder={t.pickupLabel || "Pickup (Village / Taluka / City)"}
+            placeholder={mode === "intercity" ? t.pickupLabelInter : t.pickupLabelIntra}
             className="w-full bg-transparent text-xs sm:text-sm outline-none"
           />
         </div>
@@ -142,7 +164,7 @@ export default function LocationSearchPanel({
               handleNominatimSearch(e.target.value);
             }}
             onKeyDown={(e) => handleKeyDown(e, "dropoff")}
-            placeholder={t.dropoffLabel || "Where to? (City, Temple, Taluka...)"}
+            placeholder={mode === "intercity" ? t.dropoffLabelInter : t.dropoffLabelIntra}
             className="w-full bg-transparent text-xs sm:text-sm outline-none"
           />
         </div>
@@ -159,9 +181,7 @@ export default function LocationSearchPanel({
                 className="w-full text-left px-3.5 py-2.5 text-xs hover:bg-emerald-500/15 flex items-center justify-between border-b border-slate-700/20 last:border-none"
               >
                 <span className="font-medium truncate">{place.name}</span>
-                <span className="text-[10px] opacity-60 shrink-0 ml-2">
-                  {place.district}
-                </span>
+                <span className="text-[10px] opacity-60 shrink-0 ml-2">{place.district}</span>
               </button>
             ))}
           </div>
@@ -180,20 +200,19 @@ export default function LocationSearchPanel({
         <input
           value={aiQuery}
           onChange={(e) => setAiQuery(e.target.value)}
-          placeholder={t.nlPlaceholder || 'Ask AI: "Pune to Nashik, 1 bike seat"'}
+          placeholder={t.nlPlaceholder}
           className="w-full bg-transparent text-[11px] outline-none"
         />
         <button
           type="button"
           onClick={() => onVoiceInput && onVoiceInput((txt) => setAiQuery(txt))}
-          title="Voice Ride Input"
+          title="Voice"
           className="p-1 rounded-lg opacity-70 hover:opacity-100"
         >
           <Mic className="w-3.5 h-3.5" />
         </button>
       </form>
 
-      {/* Minimal Collapsible Preferences & Corridor Radius */}
       <div className="flex items-center justify-between pt-1">
         <button
           type="button"
@@ -201,9 +220,11 @@ export default function LocationSearchPanel({
           className="flex items-center gap-1.5 text-[11px] opacity-70 hover:opacity-100 transition"
         >
           <SlidersHorizontal className="w-3.5 h-3.5" />
-          {showPrefs ? "Hide Preferences" : "Saved Places & Radius"}
+          {showPrefs ? t.hidePrefs : t.showPrefs}
         </button>
-        <span className="text-[11px] opacity-65">Corridor: {corridorKm} km</span>
+        <span className="text-[11px] opacity-65">
+          {t.corridorKm}: {corridorKm} {t.kmUnit}
+        </span>
       </div>
 
       {showPrefs && (
@@ -228,7 +249,7 @@ export default function LocationSearchPanel({
               onClick={() => onSavePref(dQuery)}
               className="rounded-lg border border-slate-600/40 px-2 py-1 text-[11px] opacity-75 hover:opacity-100"
             >
-              + Save
+              {t.saveBtn}
             </button>
           </div>
 
@@ -242,7 +263,9 @@ export default function LocationSearchPanel({
               onChange={(e) => onCorridorKmChange(Number(e.target.value))}
               className="flex-1 accent-emerald-500"
             />
-            <span className="font-semibold text-emerald-400">{corridorKm} km</span>
+            <span className="font-semibold text-emerald-400">
+              {corridorKm} {t.kmUnit}
+            </span>
           </div>
         </div>
       )}
