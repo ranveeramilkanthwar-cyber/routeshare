@@ -22,6 +22,7 @@ import { TRANSLATIONS } from "./i18n/translations";
 import { db } from "./utils/database";
 import { calculateMaxFuelCapInr, fetchOsrmRoute, haversineMeters, matchPassengerToPolyline } from "./utils/spatial";
 import { generateNearbyAreaRides, generateVariedCorridorRides } from "./utils/rideGenerator";
+import { parseNaturalLanguageRideLocal } from "./utils/mlInference";
 
 const DEFAULT_PREFS = [
   { label: "Home", short: "Pune", name: "Shivajinagar, Pune", lat: 18.5308, lng: 73.8475 },
@@ -128,6 +129,22 @@ export default function App() {
     const safePage = VALID_PAGES.includes(page) ? page : "intracity";
     setActivePage(safePage);
     window.location.hash = safePage;
+    if (safePage === "intercity") {
+      // Open on the user's current city / pickup location and show intercity rides strictly for that city
+      const targetCity = pickup || userLocation || center;
+      if (targetCity) {
+        setCenter(targetCity);
+        if (!pickup && userLocation) setPickup(userLocation);
+      }
+      setDropoff(null);
+      localStorage.removeItem("rs_last_dropoff");
+      setUserRoute(null);
+      setStatusBanner(
+        targetCity?.name && targetCity.name !== "Maharashtra"
+          ? `Intercity mode opened on ${targetCity.name} — showing intercity rides for this city.`
+          : "Intercity mode — type a city or use GPS to view intercity rides for that city."
+      );
+    }
   };
 
   useEffect(() => {
@@ -216,15 +233,58 @@ export default function App() {
     }
   };
 
-  // Suggest rides strictly per user's current area/location or searched corridor (no stale static riders)
-  const referencePoint = pickup || userLocation;
+  const handleNlCommand = (queryText) => {
+    const parsed = parseNaturalLanguageRideLocal(queryText);
+    setVehicleFilter(parsed.vehicleType);
+    setWomenOnlyFilter(parsed.womenOnly);
+    setFreeOnlyFilter(parsed.freeOnly);
+    if (parsed.originPlace) {
+      const orig = { lat: parsed.originPlace.lat, lng: parsed.originPlace.lng, name: parsed.originPlace.name };
+      setPickup(orig);
+      setCenter(orig);
+    }
+    if (parsed.destPlace) {
+      const dest = { lat: parsed.destPlace.lat, lng: parsed.destPlace.lng, name: parsed.destPlace.name };
+      setDropoff(dest);
+      if (!parsed.originPlace) setCenter(dest);
+    }
+    if (parsed.intent === "offer") {
+      handleOpenPublish();
+    } else {
+      setStatusBanner(
+        `AI Matched: ${parsed.originPlace?.name || pickup?.name || "Nearby"} → ${
+          parsed.destPlace?.name || dropoff?.name || "Any"
+        } (${parsed.vehicleType.toUpperCase()})`
+      );
+    }
+  };
+
+  const handleVoiceInput = (onTranscript) => {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      setStatusBanner("Voice input unavailable in this browser.");
+      return;
+    }
+    const rec = new SpeechRecognition();
+    rec.lang = lang === "mr" ? "mr-IN" : lang === "hi" ? "hi-IN" : "en-IN";
+    rec.onresult = (event) => {
+      const text = event.results[0][0].transcript;
+      if (onTranscript) onTranscript(text);
+      handleNlCommand(text);
+    };
+    rec.start();
+  };
+
+  // Suggest rides strictly per user's current area/city or searched corridor
+  const referencePoint = pickup || userLocation || (dropoff ? dropoff : null);
   const matchedRides = useMemo(() => {
     if (!referencePoint && !dropoff) return [];
 
     const hasFullRoute = Boolean(pickup && dropoff);
+    const mode = activePage === "intercity" ? "intercity" : "intracity";
     const areaRides =
       !hasFullRoute && referencePoint
-        ? generateNearbyAreaRides(referencePoint, activePage === "intercity" ? "intercity" : "intracity", 4)
+        ? generateNearbyAreaRides(referencePoint, mode, 5)
         : [];
 
     const sourceList = hasFullRoute
@@ -243,21 +303,26 @@ export default function App() {
       .filter((r) => (freeOnlyFilter ? r.isFree : true))
       .map((r) => {
         const startPt = r.polyline?.[0];
+        const endPt = r.polyline?.[r.polyline.length - 1];
         const distFromUserKm =
           referencePoint && startPt
             ? Number((haversineMeters(referencePoint, startPt) / 1000).toFixed(1))
             : null;
+        const distEndFromRefKm =
+          referencePoint && endPt
+            ? Number((haversineMeters(referencePoint, endPt) / 1000).toFixed(1))
+            : Infinity;
         const matchInfo =
           pickup && dropoff
             ? matchPassengerToPolyline(r.polyline, pickup, dropoff, corridorKm * 1000)
             : { matched: true, overlapPct: 90 };
-        return { ...r, distFromUserKm, matchInfo };
+        return { ...r, distFromUserKm, distEndFromRefKm, matchInfo };
       })
       .filter((r) => {
         if (r.isDynamic) return true;
         if (pickup && dropoff) return r.matchInfo.matched;
-        // When only userLocation or pickup is known, suggest rides near the user (within 60 km)
-        return r.distFromUserKm !== null ? r.distFromUserKm <= 60 : true;
+        // Strictly show rides connected to the searched/current city (<= 45 km of city center)
+        return Math.min(r.distFromUserKm ?? Infinity, r.distEndFromRefKm ?? Infinity) <= 45;
       })
       .sort((a, b) => (a.distFromUserKm ?? 999) - (b.distFromUserKm ?? 999));
   }, [rides, activePage, vehicleFilter, womenOnlyFilter, freeOnlyFilter, pickup, dropoff, referencePoint, corridorKm]);
@@ -468,6 +533,8 @@ export default function App() {
                 }}
                 onSelectDropoff={(d) => setDropoff(d)}
                 savedPrefs={savedPrefs}
+                onNlCommand={handleNlCommand}
+                onVoiceInput={handleVoiceInput}
                 onSavePref={async (name) => {
                   if (!name) return;
                   const next = [
@@ -558,7 +625,18 @@ export default function App() {
               )}
 
               {activeRide && (
-                <ActiveRideSafety ride={activeRide} onEndRide={() => setActiveRide(null)} />
+                <ActiveRideSafety
+                  ride={activeRide}
+                  guardianPhone={user?.guardianPhone}
+                  onEndRide={() => {
+                    const savedAmt = Math.max(0, (activeRide.commercialFareInr || 0) - (activeRide.priceInr || 0));
+                    const co2 = Number((activeRide.distanceKm * 0.14).toFixed(1));
+                    setStatusBanner(
+                      `Trip Completed! Trust Summary: 5★ Safety Score • Saved ₹${savedAmt} & ${co2} kg CO₂.`
+                    );
+                    setActiveRide(null);
+                  }}
+                />
               )}
 
               {/* Nearby / Matched Ride Cards */}
@@ -594,6 +672,11 @@ export default function App() {
                             {ride.distFromUserKm !== null && (
                               <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-sky-400">
                                 {ride.distFromUserKm} km away
+                              </span>
+                            )}
+                            {pickup && dropoff && ride.matchInfo?.overlapPct > 0 && (
+                              <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-400">
+                                {ride.matchInfo.overlapPct}% match
                               </span>
                             )}
                           </div>
@@ -670,6 +753,8 @@ export default function App() {
           open={publishModalOpen}
           onClose={() => setPublishModalOpen(false)}
           user={user}
+          currentPickup={pickup}
+          currentDropoff={dropoff}
           onPublish={async (newRide) => {
             await db.saveRide(newRide);
             setRides((prev) => [newRide, ...prev]);
