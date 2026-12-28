@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ShieldCheck, Smartphone, Camera, FileCheck2, X, UserPlus, LogIn } from "lucide-react";
+import { db } from "../utils/database";
 
 export default function OtpKycModal({ open, onClose, user, onAuthenticated }) {
   const [mode, setMode] = useState("login"); // 'login' | 'register'
@@ -17,15 +18,15 @@ export default function OtpKycModal({ open, onClose, user, onAuthenticated }) {
 
   if (!open) return null;
 
-  const handleSendOtp = (e) => {
+  const handleSendOtp = async (e) => {
     e.preventDefault();
     const cleaned = phone.replace(/\s+/g, "");
     if (!/^\+?[0-9]{10,14}$/.test(cleaned)) {
       setError("Enter a valid 10–14 digit mobile number.");
       return;
     }
-    const accounts = JSON.parse(localStorage.getItem("routeshare_accounts") || "{}");
-    if (mode === "login" && !accounts[cleaned]) {
+    const existing = await db.findUserByPhone(cleaned);
+    if (mode === "login" && !existing) {
       setError("No account found for this number. Please switch to Register first.");
       setMode("register");
       return;
@@ -37,7 +38,7 @@ export default function OtpKycModal({ open, onClose, user, onAuthenticated }) {
     setStep("otp");
   };
 
-  const handleVerifyOtp = (e) => {
+  const handleVerifyOtp = async (e) => {
     e.preventDefault();
     if (otpInput.trim() !== generatedOtp) {
       setError("Invalid OTP. Check the verification code preview.");
@@ -45,17 +46,17 @@ export default function OtpKycModal({ open, onClose, user, onAuthenticated }) {
     }
     setError("");
     const cleaned = phone.replace(/\s+/g, "");
-    const accounts = JSON.parse(localStorage.getItem("routeshare_accounts") || "{}");
-    if (mode === "login" && accounts[cleaned]?.kycVerified) {
-      localStorage.setItem("routeshare_user", JSON.stringify(accounts[cleaned]));
-      onAuthenticated(accounts[cleaned]);
+    const existing = await db.findUserByPhone(cleaned);
+    if (mode === "login" && existing?.kycVerified) {
+      await db.saveUser(existing);
+      onAuthenticated(existing);
       onClose();
       return;
     }
     setStep("kyc");
   };
 
-  const handleCompleteKyc = (e) => {
+  const handleCompleteKyc = async (e) => {
     e.preventDefault();
     if (docNumber.trim().length < 6 || !selfieCaptured) {
       setError("Provide a valid ID number and capture a live selfie match.");
@@ -71,11 +72,9 @@ export default function OtpKycModal({ open, onClose, user, onAuthenticated }) {
       selfieMatched: true,
       docType,
       docNumber,
+      createdAt: new Date().toISOString(),
     };
-    const accounts = JSON.parse(localStorage.getItem("routeshare_accounts") || "{}");
-    accounts[cleaned] = profile;
-    localStorage.setItem("routeshare_accounts", JSON.stringify(accounts));
-    localStorage.setItem("routeshare_user", JSON.stringify(profile));
+    await db.saveUser(profile);
     onAuthenticated(profile);
     onClose();
   };
