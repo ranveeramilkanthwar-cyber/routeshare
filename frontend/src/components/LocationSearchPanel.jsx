@@ -46,7 +46,7 @@ export default function LocationSearchPanel({
       )
         .filter((p) =>
           mode === "intercity"
-            ? p.type === "City" || p.type === "Metro" || p.type === "District HQ" || p.type === "Temple" || p.type === "Interstate" || p.type === "Hill Station"
+            ? p.type === "City" || p.type === "Metro" || p.type === "District HQ" || p.type === "Interstate" || p.type === "Hill Station"
             : true
         )
         .sort((a, b) => {
