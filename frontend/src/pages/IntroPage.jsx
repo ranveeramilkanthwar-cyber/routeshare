@@ -140,12 +140,6 @@ export default function IntroPage({ isDark, onNavigate, onOpenAuth, onOpenPublis
             <h2 className="text-base font-bold">Popular Maharashtra & Interstate Corridors</h2>
             <p className="text-xs opacity-65">Jump directly into live Leaflet map matching</p>
           </div>
-          <button
-            onClick={() => onNavigate("fares")}
-            className="text-xs font-semibold text-emerald-500 hover:underline flex items-center gap-1"
-          >
-            <Leaf className="w-3.5 h-3.5" /> Open Fare & CO₂ Calculator →
-          </button>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
           {[
