@@ -1,8 +1,29 @@
-ml/datasets/routeshare_10m_rides.csv
+# Dependencies & Builds
 node_modules/
 dist/
+.next/
+out/
+build/
+*.tsbuildinfo
+
+# Environment & Secrets (NEVER commit real keys)
 .env
+.env.*
+!.env.example
+
+# Uploads, Logs & Local DBs
+uploads/
+apps/api/uploads/
+apps/api/data/
+data/mock-db.json
+*.db
+*.sqlite
+*.log
+
+# Large ML artifacts / local venv
 ml/.venv/
 ml/__pycache__/
 *.pyc
+ml/datasets/routeshare_10m_rides.csv
+ml/datasets/maharashtra_rapido_ola_uber_1m.csv
 .DS_Store
