@@ -21,7 +21,7 @@ import { MAHARASHTRA_PLACES, MAHARASHTRA_SEED_RIDES } from "./data/maharashtraGe
 import { TRANSLATIONS } from "./i18n/translations";
 import { db } from "./utils/database";
 import { fetchOsrmRoute, haversineMeters, matchPassengerToPolyline } from "./utils/spatial";
-import { generateNearbyAreaRides, generateVariedCorridorRides } from "./utils/rideGenerator";
+import { generateModeSpecificAreaRides, generateVariedCorridorRides } from "./utils/rideGenerator";
 import { parseNaturalLanguageRideLocal } from "./utils/mlInference";
 
 const DEFAULT_PREFS = [
@@ -191,14 +191,15 @@ export default function App() {
     setUserRoute(null);
     setSelectedRide(null);
     if (safePage === "intercity") {
-      const targetCity = interPickup || userLocation || intraPickup;
-      if (targetCity) {
-        setCenter(targetCity);
-        if (!interPickup) setInterPickup(targetCity);
-      }
+      // Inside City mode: anchor on user's current city / live GPS
+      const targetCity = interPickup || userLocation || intraPickup || { name: "Shivajinagar, Pune", lat: 18.5308, lng: 73.8475 };
+      setCenter(targetCity);
+      if (!interPickup) setInterPickup(targetCity);
     } else if (safePage === "intracity") {
-      const targetLocal = intraPickup || userLocation;
-      if (targetLocal) setCenter(targetLocal);
+      // City <-> Taluka/Other City mode: anchor on user's live city / regional pickup
+      const targetCity = intraPickup || userLocation || interPickup || { name: "Shivajinagar, Pune", lat: 18.5308, lng: 73.8475 };
+      setCenter(targetCity);
+      if (!intraPickup) setIntraPickup(targetCity);
     }
   };
 
@@ -306,26 +307,27 @@ export default function App() {
     rec.start();
   };
 
-  // Mode-aware, location-locked ride matching (Intracity vs Intercity)
+  // Mode-aware route & ride matching:
+  // - "intracity" = City <-> Taluka / Other City (regional highway routes > 24 km)
+  // - "intercity" = Inside City (local urban routes <= 30 km)
   const referencePoint = pickup || userLocation || (dropoff ? dropoff : null);
   const matchedRides = useMemo(() => {
     if (!referencePoint && !dropoff) return [];
 
     const hasFullRoute = Boolean(pickup && dropoff);
-    const mode = activePage === "intercity" ? "intercity" : "intracity";
-    const areaRides =
-      !hasFullRoute && referencePoint
-        ? generateNearbyAreaRides(referencePoint, mode, 5)
-        : [];
+    const generatorMode = activePage === "intercity" ? "inside_city" : "city_to_city";
+    const areaRides = !hasFullRoute && referencePoint
+      ? generateModeSpecificAreaRides(referencePoint, generatorMode, 5)
+      : [];
 
     const sourceList = hasFullRoute
       ? rides
-      : [...areaRides, ...rides.filter((r) => !r.isDynamic && r.id.startsWith("rs-"))];
+      : [...areaRides, ...rides.filter((r) => r.isUserPublished)];
 
     return sourceList
       .filter((r) => {
-        if (activePage === "intracity") return r.distanceKm <= 60;
-        if (activePage === "intercity") return r.distanceKm > 25;
+        if (activePage === "intracity") return r.distanceKm >= 20;
+        if (activePage === "intercity") return r.distanceKm <= 35;
         return true;
       })
       .filter((r) => (vehicleFilter === "all" ? true : r.vehicleType === vehicleFilter))
@@ -355,6 +357,25 @@ export default function App() {
       })
       .sort((a, b) => (a.distFromUserKm ?? 999) - (b.distFromUserKm ?? 999));
   }, [rides, activePage, vehicleFilter, womenOnlyFilter, freeOnlyFilter, pickup, dropoff, referencePoint, corridorKm]);
+
+  // Automatically draw the top route on the Leaflet map when switching modes or when rides load
+  useEffect(() => {
+    if (!selectedRide && matchedRides.length > 0 && (activePage === "intracity" || activePage === "intercity")) {
+      setSelectedRide(matchedRides[0]);
+    }
+  }, [matchedRides, selectedRide, activePage]);
+
+  // When user clicks any ride card, fetch its real OSRM street/highway polyline and show its distinct going route on the map
+  const handleSelectRide = async (ride) => {
+    setSelectedRide(ride);
+    const pts = ride.polyline;
+    if (pts && pts.length >= 2 && pts.length <= 5) {
+      const osrm = await fetchOsrmRoute(pts[0], pts[pts.length - 1]);
+      if (osrm?.polyline?.length > 2) {
+        setSelectedRide({ ...ride, polyline: osrm.polyline });
+      }
+    }
+  };
 
   const handleOpenPublish = () => {
     if (!user?.kycVerified) {
@@ -669,7 +690,7 @@ export default function App() {
                   {matchedRides.map((ride) => (
                     <div
                       key={ride.id}
-                      onClick={() => setSelectedRide(ride)}
+                      onClick={() => handleSelectRide(ride)}
                       className={`min-w-[290px] lg:min-w-0 snap-start cursor-pointer rounded-2xl border p-4 transition backdrop-blur-md ${
                         selectedRide?.id === ride.id
                           ? "border-emerald-500 ring-1 ring-emerald-500/40 " + cardClass
