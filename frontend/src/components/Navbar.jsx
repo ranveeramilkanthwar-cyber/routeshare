@@ -124,17 +124,17 @@ export default function Navbar({
           <select
             value={theme}
             onChange={(e) => onChangeTheme(e.target.value)}
-            title="Select Theme"
+            title="Theme"
             className={`rounded-xl border px-2 py-1.5 text-xs font-medium outline-none cursor-pointer ${
               isDark
                 ? "border-slate-700 bg-slate-950 text-amber-300"
                 : "border-slate-300 bg-slate-100 text-slate-800"
             }`}
           >
-            <option value="dark">🌙 Dark</option>
-            <option value="light">☀️ Light</option>
-            <option value="saffron">🛕 Temple</option>
-            <option value="forest">🌿 Eco</option>
+            <option value="dark">{t.themeDark}</option>
+            <option value="light">{t.themeLight}</option>
+            <option value="saffron">{t.themeTemple}</option>
+            <option value="forest">{t.themeEco}</option>
           </select>
 
           <button
@@ -226,7 +226,7 @@ export default function Navbar({
                 }}
                 className="rounded-lg bg-rose-500/15 border border-rose-500/40 px-3 py-1.5 text-xs font-semibold text-rose-400"
               >
-                Logout ({user.name.split(" ")[0]})
+                {t.logout} ({user.name.split(" ")[0]})
               </button>
             ) : (
               <button
