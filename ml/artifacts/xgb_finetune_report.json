@@ -1,0 +1,6 @@
+{
+  "engine": "XGBoost CUDA Fine-Tuned (600 trees, depth 9)",
+  "rows": 1000000,
+  "val_mae_inr": 0.575,
+  "seconds": 8.53
+}
